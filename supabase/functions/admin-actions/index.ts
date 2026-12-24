@@ -7,8 +7,11 @@ Deno.serve(async (req) => {
 
   try {
     const auth = await getAuthenticatedUser(req);
-    if (!auth || !['ADMIN', 'SUPER_ADMIN'].includes(auth.profile?.role ?? '')) {
-      return errorResponse('Admin access required', 403, 'FORBIDDEN');
+    if (!auth || !('user' in auth) || !auth.user) {
+      return errorResponse(`Admin access required (${auth?.errorCode ?? 'UNAUTHENTICATED'})`, 403, 'FORBIDDEN');
+    }
+    if (!['ADMIN', 'SUPER_ADMIN'].includes(auth.profile?.role ?? '')) {
+      return errorResponse(`Admin access required (role=${auth.profile?.role ?? 'none'})`, 403, 'FORBIDDEN');
     }
 
     const { action, targetId, status, reason, refundStatus } = await req.json();

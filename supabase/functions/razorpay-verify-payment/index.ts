@@ -7,7 +7,7 @@ Deno.serve(async (req) => {
 
   try {
     const auth = await getAuthenticatedUser(req);
-    if (!auth) return errorResponse('Authentication required', 401, 'UNAUTHORISED');
+    if (!auth || !('user' in auth) || !auth.user) return errorResponse('Authentication required', 401, 'UNAUTHORISED');
 
     const { orderId, razorpay_order_id, razorpay_payment_id, razorpay_signature } = await req.json();
     if (!orderId || !razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {

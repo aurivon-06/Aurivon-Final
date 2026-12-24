@@ -11,34 +11,41 @@ export function getServiceClient(): SupabaseClient {
 
 export async function getAuthenticatedUser(req: Request) {
   const authHeader = req.headers.get('Authorization');
-  if (!authHeader) return null;
+  if (!authHeader) return { errorCode: 'NO_AUTH_HEADER' as const };
 
   const jwt = authHeader.replace(/^Bearer\s+/i, '').trim();
-  if (!jwt) return null;
+  if (!jwt) return { errorCode: 'EMPTY_JWT' as const };
 
   const url = Deno.env.get('SUPABASE_URL');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!url || !serviceKey) {
+  const apiKey = req.headers.get('apikey') ?? Deno.env.get('SUPABASE_ANON_KEY') ?? serviceKey;
+  if (!url || !serviceKey || !apiKey) {
     throw new Error('Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY');
   }
 
   // Verify JWT directly via Supabase Auth REST endpoint
   const userRes = await fetch(`${url}/auth/v1/user`, {
     headers: {
-      apikey: serviceKey,
+      apikey: apiKey,
       Authorization: `Bearer ${jwt}`,
     },
   });
-  if (!userRes.ok) return null;
+  if (!userRes.ok) {
+    return { errorCode: `AUTH_USER_HTTP_${userRes.status}` };
+  }
   const user = await userRes.json();
-  if (!user?.id) return null;
+  if (!user?.id) return { errorCode: 'NO_USER_ID' as const };
 
   const admin = getServiceClient();
-  const { data: profile } = await admin
+  const { data: profile, error: profErr } = await admin
     .from('profiles')
     .select('id, role, full_name')
     .eq('id', user.id)
     .single();
+
+  if (profErr || !profile) {
+    return { errorCode: `PROFILE_LOOKUP_FAILED` };
+  }
 
   return { user, profile };
 }

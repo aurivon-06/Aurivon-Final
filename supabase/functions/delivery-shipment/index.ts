@@ -8,7 +8,7 @@ Deno.serve(async (req) => {
 
   try {
     const auth = await getAuthenticatedUser(req);
-    if (!auth) return errorResponse('Authentication required', 401, 'UNAUTHORISED');
+    if (!auth || !('user' in auth) || !auth.user) return errorResponse('Authentication required', 401, 'UNAUTHORISED');
 
     const { action, shipmentId } = await req.json();
     if (!action || !shipmentId) {
