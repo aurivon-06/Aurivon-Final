@@ -11,12 +11,29 @@
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
 }
 
+html,
 body {
   font-family: var(--font-sans);
   background-color: #FAF8F5;
   color: #252525;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .font-display {
   font-family: var(--font-serif);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }

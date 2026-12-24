@@ -5,6 +5,7 @@ import { CartProvider } from './contexts/CartContext';
 import { CustomerHeader } from './components/CustomerHeader';
 import { Footer } from './components/Footer';
 import { LocationModal } from './components/LocationModal';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { ProtectedRoute } from './components/ProtectedRoute';
 
 import { HomePage } from './pages/customer/HomePage';
@@ -34,12 +35,13 @@ import { AuthCallbackPage } from './pages/auth/AuthCallbackPage';
 
 function CustomerLayout() {
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF8F5]">
+    <div className="flex min-h-screen flex-col bg-[#FAF8F5] pb-16 md:pb-0">
       <CustomerHeader />
       <div className="flex-1">
         <Outlet />
       </div>
       <Footer />
+      <MobileBottomNav />
       <LocationModal />
     </div>
   );

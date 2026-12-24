@@ -23,6 +23,7 @@ export function ProductDetailPage() {
   const [liveImages, setLiveImages] = useState<ProductImageRow[]>([]);
   const [selectedImage, setSelectedImage] = useState('');
   const [qty, setQty] = useState(1);
+  const [added, setAdded] = useState(false);
   const [loading, setLoading] = useState(Boolean(isSupabaseConfigured && slug));
 
   useEffect(() => {
@@ -137,6 +138,8 @@ export function ProductDetailPage() {
 
   const handleAdd = () => {
     addItem(product, qty);
+    setAdded(true);
+    window.setTimeout(() => setAdded(false), 1800);
   };
 
   const handleBuyNow = () => {
@@ -264,15 +267,15 @@ export function ProductDetailPage() {
                 <button
                   type="button"
                   onClick={handleAdd}
-                  className="inline-flex items-center justify-center gap-2 rounded-full border border-[#722631] bg-white py-3 text-sm font-medium text-[#722631] transition hover:bg-[#722631]/5"
+                  className="inline-flex items-center justify-center gap-2 rounded-full border border-[#722631] bg-white py-3 text-sm font-medium text-[#722631] transition active:scale-95 hover:bg-[#722631]/5"
                 >
                   <ShoppingBag className="h-4 w-4" />
-                  Add to Cart
+                  {added ? 'Added!' : 'Add to Cart'}
                 </button>
                 <button
                   type="button"
                   onClick={handleBuyNow}
-                  className="rounded-full bg-[#722631] py-3 text-sm font-medium text-white transition hover:bg-[#581C25]"
+                  className="rounded-full bg-[#722631] py-3 text-sm font-medium text-white transition active:scale-95 hover:bg-[#581C25]"
                 >
                   Buy Now
                 </button>
@@ -281,7 +284,7 @@ export function ProductDetailPage() {
           )}
 
           {product.description && (
-            <div className="mt-8 border-t border-neutral-200 pt-5">
+            <div className="mt-8 border-t border-neutral-200 pt-5 pb-16 md:pb-0">
               <h2 className="text-sm font-semibold tracking-wider text-[#252525] uppercase">
                 About this piece
               </h2>
@@ -292,6 +295,32 @@ export function ProductDetailPage() {
           )}
         </div>
       </div>
+
+      {/* Sticky Mobile App Action Bar */}
+      {canBuy && (
+        <div className="pb-safe fixed inset-x-0 bottom-0 z-50 border-t border-[#B38738]/20 bg-white/95 px-4 py-2.5 backdrop-blur md:hidden">
+          <div className="flex items-center gap-2.5">
+            <div className="min-w-0 pr-1">
+              <p className="text-[11px] text-neutral-500">Price</p>
+              <p className="text-base font-bold text-[#722631]">{formatINR(Number(product.price) * qty)}</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleAdd}
+              className="flex-1 rounded-full border border-[#722631] bg-white py-2.5 text-sm font-medium text-[#722631] active:scale-95"
+            >
+              {added ? 'Added!' : 'Add to Cart'}
+            </button>
+            <button
+              type="button"
+              onClick={handleBuyNow}
+              className="flex-1 rounded-full bg-[#722631] py-2.5 text-sm font-medium text-white active:scale-95"
+            >
+              Buy Now
+            </button>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

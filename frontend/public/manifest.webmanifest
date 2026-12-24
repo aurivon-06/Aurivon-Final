@@ -1,0 +1,9 @@
+{
+  "name": "AURIVON — Local Jewellery. Delivered Today.",
+  "short_name": "AURIVON",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#722631",
+  "description": "Local artificial, oxidised, festive, and bridal jewellery from verified neighbourhood shops."
+}

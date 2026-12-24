@@ -78,44 +78,44 @@ export function HomePage() {
   const fasterDelivery = nearYou.filter((p) => p.delivery_enabled).slice(0, 4);
 
   return (
-    <main className="mx-auto max-w-7xl px-4 pb-12 sm:px-6">
+    <main className="mx-auto max-w-7xl px-4 pb-10 sm:px-6 sm:pb-12">
       {/* Main Hero */}
-      <section className="mt-6 overflow-hidden rounded-3xl border border-[#B38738]/25 bg-white">
+      <section className="mt-4 overflow-hidden rounded-3xl border border-[#B38738]/25 bg-white sm:mt-6">
         <div className="grid items-center lg:grid-cols-2">
-          <div className="p-7 sm:p-12">
+          <div className="p-5 sm:p-12">
             <button
               type="button"
               onClick={openLocationModal}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#B38738]/30 bg-[#FAF8F5] px-3 py-1 text-xs font-medium text-[#722631]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#B38738]/30 bg-[#FAF8F5] px-3 py-1 text-xs font-medium text-[#722631] active:scale-95"
             >
               <MapPin className="h-3.5 w-3.5" />
               Shopping near {location.label} • Change
             </button>
-            <h1 className="font-display mt-4 text-4xl leading-tight font-semibold text-[#252525] sm:text-5xl">
+            <h1 className="font-display mt-3 text-3xl leading-tight font-semibold text-[#252525] sm:mt-4 sm:text-5xl">
               Local Jewellery.
               <span className="block text-[#722631]">Delivered Today.</span>
             </h1>
-            <p className="mt-4 max-w-md text-sm leading-relaxed text-neutral-600 sm:text-base">
+            <p className="mt-3 max-w-md text-sm leading-relaxed text-neutral-600 sm:mt-4 sm:text-base">
               Discover artificial, oxidised, gold-plated, festive and bridal jewellery from trusted neighbourhood jewellers near you.
             </p>
-            <div className="mt-6 flex flex-wrap gap-3">
+            <div className="mt-5 flex flex-wrap gap-2.5 sm:mt-6 sm:gap-3">
               <Link
                 to="/products"
-                className="inline-flex items-center gap-2 rounded-full bg-[#722631] px-6 py-3 text-sm font-medium text-white transition hover:bg-[#581C25]"
+                className="inline-flex items-center gap-2 rounded-full bg-[#722631] px-5 py-2.5 text-sm font-medium text-white transition active:scale-95 hover:bg-[#581C25] sm:px-6 sm:py-3"
               >
                 Explore Jewellery
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
                 to="/jeweller/register"
-                className="inline-flex items-center rounded-full border border-[#B38738] px-6 py-3 text-sm font-medium text-[#252525] transition hover:bg-[#FAF8F5]"
+                className="inline-flex items-center rounded-full border border-[#B38738] px-5 py-2.5 text-sm font-medium text-[#252525] transition active:scale-95 hover:bg-[#FAF8F5] sm:px-6 sm:py-3"
               >
                 Sell Your Designs
               </Link>
             </div>
           </div>
 
-          <div className="relative h-64 sm:h-80 lg:h-[420px]">
+          <div className="relative h-48 sm:h-80 lg:h-[420px]">
             <img
               src="https://images.unsplash.com/photo-1617038220319-276d3cfab638?auto=format&fit=crop&w=1200&q=85"
               alt="Curated artificial and festive jewellery collection"
@@ -140,12 +140,12 @@ export function HomePage() {
           </Link>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+        <div className="no-scrollbar mt-4 flex snap-x gap-3 overflow-x-auto pb-1 sm:mt-5 sm:grid sm:grid-cols-3 sm:overflow-visible md:grid-cols-4 lg:grid-cols-6">
           {categories.map((cat) => (
             <Link
               key={cat.id}
               to={`/categories/${cat.slug}`}
-              className="group overflow-hidden rounded-2xl border border-neutral-200/80 bg-white transition hover:border-[#B38738]"
+              className="group w-28 shrink-0 snap-start overflow-hidden rounded-2xl border border-neutral-200/80 bg-white transition active:scale-95 hover:border-[#B38738] sm:w-auto"
             >
               <div className="aspect-square overflow-hidden bg-[#FAF8F5]">
                 <img
@@ -156,7 +156,7 @@ export function HomePage() {
                   className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                 />
               </div>
-              <p className="px-2.5 py-2.5 text-center text-xs font-medium text-[#252525] sm:text-sm">
+              <p className="line-clamp-1 px-2 py-2 text-center text-xs font-medium text-[#252525] sm:px-2.5 sm:py-2.5 sm:text-sm">
                 {cat.name}
               </p>
             </Link>

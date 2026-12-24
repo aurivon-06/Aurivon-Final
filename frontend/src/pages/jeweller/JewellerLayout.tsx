@@ -63,19 +63,19 @@ export function JewellerLayout({ children }: { children: ReactNode }) {
       <div className="mx-auto max-w-6xl px-4 py-6">{children}</div>
 
       {/* Mobile Bottom Nav (5 simple items) */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-neutral-200 bg-white md:hidden">
+      <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#B38738]/20 bg-white/95 backdrop-blur md:hidden">
         {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
             end={to === '/jeweller/products'}
             className={({ isActive }) =>
-              `flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium ${
+              `flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition active:scale-95 ${
                 isActive ? 'text-[#722631]' : 'text-neutral-500'
               }`
             }
           >
-            <Icon className="h-4 w-4" />
+            <Icon className="h-5 w-5" />
             <span className="truncate">{label}</span>
           </NavLink>
         ))}

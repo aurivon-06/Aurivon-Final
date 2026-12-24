@@ -22,9 +22,9 @@ export function AdminLayout({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] lg:flex">
-      <aside className="border-b border-[#B38738]/20 bg-white lg:w-60 lg:shrink-0 lg:border-r lg:border-b-0">
-        <div className="flex items-center justify-between px-5 py-4 lg:block">
+    <div className="min-h-screen bg-[#FAF8F5] pb-20 lg:flex lg:pb-0">
+      <aside className="sticky top-0 z-30 border-b border-[#B38738]/20 bg-white/95 backdrop-blur lg:static lg:w-60 lg:shrink-0 lg:border-r lg:border-b-0">
+        <div className="flex items-center justify-between px-4 py-3 lg:block lg:px-5 lg:py-4">
           <Link to="/admin/dashboard" className="block">
             <span className="font-display text-2xl font-bold tracking-wider text-[#722631]">AURIVON</span>
             <span className="block text-[11px] font-medium text-[#B38738]">Admin Panel</span>
@@ -32,13 +32,13 @@ export function AdminLayout({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={handleLogout}
-            className="rounded-full border border-neutral-200 px-3 py-1 text-xs text-neutral-600 lg:hidden"
+            className="rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-600 lg:hidden"
           >
             Sign Out
           </button>
         </div>
 
-        <nav className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:px-3 lg:py-2">
+        <nav className="hidden gap-1 px-3 py-2 lg:flex lg:flex-col">
           {SIDEBAR_ITEMS.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
@@ -67,7 +67,24 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <main className="flex-1 p-5 sm:p-8">{children}</main>
+      <main className="flex-1 p-4 sm:p-8">{children}</main>
+
+      <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-[#B38738]/20 bg-white/95 backdrop-blur lg:hidden">
+        {SIDEBAR_ITEMS.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            className={({ isActive }) =>
+              `flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition active:scale-95 ${
+                isActive ? 'text-[#722631]' : 'text-neutral-500'
+              }`
+            }
+          >
+            <Icon className="h-4 w-4" />
+            <span className="max-w-full truncate px-0.5">{label}</span>
+          </NavLink>
+        ))}
+      </nav>
     </div>
   );
 }
