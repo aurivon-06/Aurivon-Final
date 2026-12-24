@@ -13,21 +13,13 @@ export async function getAuthenticatedUser(req: Request) {
   const authHeader = req.headers.get('Authorization');
   if (!authHeader) return null;
 
-  const url = Deno.env.get('SUPABASE_URL');
-  const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? req.headers.get('apikey');
-  if (!url || !anonKey) {
-    throw new Error('Missing SUPABASE_URL or SUPABASE_ANON_KEY');
-  }
-
-  const userClient = createClient(url, anonKey, {
-    global: { headers: { Authorization: authHeader } },
-    auth: { persistSession: false },
-  });
-
-  const { data: { user }, error } = await userClient.auth.getUser();
-  if (error || !user) return null;
+  const jwt = authHeader.replace(/^Bearer\s+/i, '').trim();
+  if (!jwt) return null;
 
   const admin = getServiceClient();
+  const { data: { user }, error } = await admin.auth.getUser(jwt);
+  if (error || !user) return null;
+
   const { data: profile } = await admin
     .from('profiles')
     .select('id, role, full_name')
