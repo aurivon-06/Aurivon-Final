@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
+import { extractFunctionError } from '../../lib/extractFunctionError';
 import { formatINR } from '../../lib/format';
 import { AdminLayout } from './AdminLayout';
 
@@ -34,7 +35,8 @@ export function AdminProductsPage() {
       body: { action: 'update_product_moderation', targetId: id, status, reason },
     });
     if (fnErr || data?.error) {
-      setError(data?.error ?? fnErr?.message ?? 'Action failed');
+      const msg = data?.error ?? (await extractFunctionError(fnErr, 'Action failed'));
+      setError(msg);
       return;
     }
     load();

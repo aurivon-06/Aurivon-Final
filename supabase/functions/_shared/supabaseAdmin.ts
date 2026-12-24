@@ -16,10 +16,24 @@ export async function getAuthenticatedUser(req: Request) {
   const jwt = authHeader.replace(/^Bearer\s+/i, '').trim();
   if (!jwt) return null;
 
-  const admin = getServiceClient();
-  const { data: { user }, error } = await admin.auth.getUser(jwt);
-  if (error || !user) return null;
+  const url = Deno.env.get('SUPABASE_URL');
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (!url || !serviceKey) {
+    throw new Error('Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY');
+  }
 
+  // Verify JWT directly via Supabase Auth REST endpoint
+  const userRes = await fetch(`${url}/auth/v1/user`, {
+    headers: {
+      apikey: serviceKey,
+      Authorization: `Bearer ${jwt}`,
+    },
+  });
+  if (!userRes.ok) return null;
+  const user = await userRes.json();
+  if (!user?.id) return null;
+
+  const admin = getServiceClient();
   const { data: profile } = await admin
     .from('profiles')
     .select('id, role, full_name')
