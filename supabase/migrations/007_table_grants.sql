@@ -71,3 +71,12 @@ grant execute on function public.get_nearby_shops(
 grant execute on function public.enable_jeweller_role() to authenticated;
 grant execute on function public.adjust_product_stock(uuid, integer, public.movement_type, text) to authenticated;
 grant execute on function public.submit_return_request(uuid, public.return_claim_category, text, text, text[]) to authenticated;
+
+-- Service-role full backend access for Edge Functions (bypasses RLS)
+grant usage on schema public to service_role;
+grant all privileges on all tables in schema public to service_role;
+grant all privileges on all sequences in schema public to service_role;
+grant all privileges on all routines in schema public to service_role;
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant all on sequences to service_role;
+alter default privileges in schema public grant all on routines to service_role;

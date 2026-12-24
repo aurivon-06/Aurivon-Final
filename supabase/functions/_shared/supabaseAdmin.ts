@@ -44,7 +44,7 @@ export async function getAuthenticatedUser(req: Request) {
     .single();
 
   if (profErr || !profile) {
-    return { errorCode: `PROFILE_LOOKUP_FAILED` };
+    return { errorCode: `PROFILE_LOOKUP_FAILED:${profErr?.code ?? 'NO_CODE'}:${profErr?.message ?? 'NO_ROW'}` };
   }
 
   return { user, profile };
