@@ -16,8 +16,7 @@ body {
   font-family: var(--font-sans);
   background-color: #FAF8F5;
   color: #252525;
-  overflow-x: hidden;
-  overscroll-behavior-y: contain;
+  overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
 }
 
