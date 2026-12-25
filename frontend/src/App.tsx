@@ -204,8 +204,8 @@ export function App() {
               </Route>
 
               {/* 2. Jeweller Portal */}
-              <Route path="/jeweller/login" element={<JewellerAuthPage mode="login" />} />
-              <Route path="/jeweller/register" element={<JewellerAuthPage mode="register" />} />
+              <Route path="/jeweller/login" element={<JewellerAuthPage key="login" mode="login" />} />
+              <Route path="/jeweller/register" element={<JewellerAuthPage key="register" mode="register" />} />
               <Route
                 path="/jeweller/dashboard"
                 element={
