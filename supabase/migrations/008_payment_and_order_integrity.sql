@@ -1,0 +1,376 @@
+-- AURIVON: Payment Integrity, Atomic Order Creation/Finalization, Collection Address Support, and Non-Recursive RLS
+
+-- 1. Extend order_status enum for captured-but-unfulfillable reconciliation cases
+alter type public.order_status add value if not exists 'reconciliation_required';
+
+-- 2. Allow collection-only orders without fake street/locality/city/pincode values
+alter table public.orders
+  alter column customer_locality drop not null,
+  alter column customer_city drop not null,
+  alter column customer_pincode drop not null;
+
+-- 3. Idempotent checkout attempt tracking
+alter table public.orders
+  add column if not exists attempt_key text;
+
+create unique index if not exists orders_customer_attempt_unique
+  on public.orders (customer_id, attempt_key)
+  where attempt_key is not null;
+
+alter table public.payments
+  add column if not exists amount_paise integer,
+  add column if not exists reconciliation_reason text;
+
+-- 4. Fix mutually recursive RLS policies on orders and order_items using SECURITY DEFINER helpers
+create or replace function public.is_order_customer(p_order_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.orders o
+    where o.id = p_order_id and o.customer_id = auth.uid()
+  );
+$$;
+
+create or replace function public.is_order_seller(p_order_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.order_items oi
+    where oi.order_id = p_order_id and oi.seller_id = public.current_seller_id()
+  );
+$$;
+
+drop policy if exists "Customers view own orders; sellers view orders containing their items; admins view all" on public.orders;
+create policy "Customers view own orders; sellers view orders containing their items; admins view all"
+  on public.orders for select
+  using (
+    customer_id = auth.uid()
+    or public.is_admin()
+    or public.is_order_seller(id)
+  );
+
+drop policy if exists "Customers view own order items; sellers view own items; admins view all" on public.order_items;
+create policy "Customers view own order items; sellers view own items; admins view all"
+  on public.order_items for select
+  using (
+    seller_id = public.current_seller_id()
+    or public.is_admin()
+    or public.is_order_customer(order_id)
+  );
+
+-- 5. Atomic order, order_items, shipments, and payment creation (service_role only)
+create or replace function public.create_checkout_order_atomic(
+  p_order_number text,
+  p_customer_id uuid,
+  p_attempt_key text,
+  p_shipping_address jsonb,
+  p_customer_locality text,
+  p_customer_city text,
+  p_customer_pincode text,
+  p_customer_latitude double precision,
+  p_customer_longitude double precision,
+  p_subtotal numeric,
+  p_delivery_total numeric,
+  p_total_amount numeric,
+  p_amount_paise integer,
+  p_razorpay_order_id text,
+  p_items jsonb,
+  p_shipments jsonb
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_order_id uuid;
+begin
+  insert into public.orders (
+    order_number,
+    customer_id,
+    attempt_key,
+    shipping_address,
+    customer_locality,
+    customer_city,
+    customer_pincode,
+    customer_latitude,
+    customer_longitude,
+    subtotal,
+    delivery_total,
+    total_amount,
+    order_status
+  ) values (
+    p_order_number,
+    p_customer_id,
+    p_attempt_key,
+    p_shipping_address,
+    p_customer_locality,
+    p_customer_city,
+    p_customer_pincode,
+    p_customer_latitude,
+    p_customer_longitude,
+    p_subtotal,
+    p_delivery_total,
+    p_total_amount,
+    'pending_payment'
+  )
+  returning id into v_order_id;
+
+  insert into public.order_items (
+    order_id,
+    seller_id,
+    product_id,
+    product_name,
+    product_image,
+    unit_price,
+    quantity,
+    line_total,
+    fulfilment_type
+  )
+  select
+    v_order_id,
+    (x->>'seller_id')::uuid,
+    (x->>'product_id')::uuid,
+    x->>'product_name',
+    x->>'product_image',
+    (x->>'unit_price')::numeric,
+    (x->>'quantity')::integer,
+    (x->>'line_total')::numeric,
+    (x->>'fulfilment_type')::public.fulfilment_type
+  from jsonb_array_elements(p_items) as x;
+
+  insert into public.shipments (
+    order_id,
+    seller_id,
+    fulfilment_type,
+    provider_name,
+    delivery_fee,
+    estimated_minutes,
+    status,
+    raw_response
+  )
+  select
+    v_order_id,
+    (s->>'seller_id')::uuid,
+    (s->>'fulfilment_type')::public.fulfilment_type,
+    s->>'provider_name',
+    coalesce((s->>'delivery_fee')::numeric, 0),
+    (s->>'estimated_minutes')::integer,
+    (s->>'status')::public.shipment_status,
+    s->'raw_response'
+  from jsonb_array_elements(p_shipments) as s;
+
+  insert into public.payments (
+    order_id,
+    razorpay_order_id,
+    amount,
+    amount_paise,
+    currency,
+    status
+  ) values (
+    v_order_id,
+    p_razorpay_order_id,
+    p_total_amount,
+    p_amount_paise,
+    'INR',
+    'pending'
+  );
+
+  return v_order_id;
+end;
+$$;
+
+revoke execute on function public.create_checkout_order_atomic(
+  text, uuid, text, jsonb, text, text, text, double precision, double precision,
+  numeric, numeric, numeric, integer, text, jsonb, jsonb
+) from public, anon, authenticated;
+grant execute on function public.create_checkout_order_atomic(
+  text, uuid, text, jsonb, text, text, text, double precision, double precision,
+  numeric, numeric, numeric, integer, text, jsonb, jsonb
+) to service_role;
+
+-- 6. Atomic payment capture finalization & stock decrement (service_role only)
+create or replace function public.finalize_captured_payment(
+  p_order_id uuid,
+  p_razorpay_order_id text,
+  p_razorpay_payment_id text,
+  p_razorpay_signature text,
+  p_event_id text,
+  p_actor_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_order public.orders%rowtype;
+  v_payment public.payments%rowtype;
+  v_item record;
+  v_prod public.products%rowtype;
+  v_new_qty integer;
+  v_new_status public.availability_status;
+  v_events text[];
+begin
+  select * into v_order
+  from public.orders
+  where id = p_order_id
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'ORDER_NOT_FOUND');
+  end if;
+
+  select * into v_payment
+  from public.payments
+  where order_id = p_order_id and razorpay_order_id = p_razorpay_order_id
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'PAYMENT_NOT_FOUND');
+  end if;
+
+  v_events := coalesce(v_payment.processed_webhook_events, array[]::text[]);
+
+  if p_event_id is not null and p_event_id <> '' and p_event_id = any(v_events) then
+    return jsonb_build_object(
+      'ok', true,
+      'idempotent', true,
+      'order_status', v_order.order_status,
+      'payment_status', v_payment.status
+    );
+  end if;
+
+  if p_event_id is not null and p_event_id <> '' then
+    v_events := array_append(v_events, p_event_id);
+  end if;
+
+  -- Already finalized or refunded: never double-decrement stock
+  if v_payment.status in ('captured', 'refunded')
+     or v_order.order_status in ('confirmed', 'processing', 'partially_shipped', 'delivered', 'refunded', 'reconciliation_required') then
+    update public.payments
+    set processed_webhook_events = v_events
+    where id = v_payment.id;
+
+    return jsonb_build_object(
+      'ok', true,
+      'idempotent', true,
+      'order_status', v_order.order_status,
+      'payment_status', v_payment.status
+    );
+  end if;
+
+  -- Lock all affected products in deterministic order to prevent deadlocks
+  for v_item in
+    select oi.product_id, oi.seller_id, oi.quantity, oi.product_name
+    from public.order_items oi
+    where oi.order_id = p_order_id
+    order by oi.product_id
+  loop
+    select * into v_prod
+    from public.products
+    where id = v_item.product_id
+    for update;
+
+    if not found or v_prod.quantity < v_item.quantity then
+      update public.payments
+      set
+        razorpay_payment_id = coalesce(p_razorpay_payment_id, razorpay_payment_id),
+        razorpay_signature = coalesce(p_razorpay_signature, razorpay_signature),
+        status = 'captured',
+        reconciliation_reason = format('Insufficient stock for %s after capture', v_item.product_name),
+        processed_webhook_events = v_events
+      where id = v_payment.id;
+
+      update public.orders
+      set order_status = 'reconciliation_required'
+      where id = p_order_id;
+
+      return jsonb_build_object(
+        'ok', false,
+        'reconciliation_required', true,
+        'order_status', 'reconciliation_required',
+        'payment_status', 'captured',
+        'reason', format('Insufficient stock for %s after capture', v_item.product_name)
+      );
+    end if;
+  end loop;
+
+  -- All lines verified; decrement stock and record sale movements atomically
+  for v_item in
+    select oi.product_id, oi.seller_id, oi.quantity
+    from public.order_items oi
+    where oi.order_id = p_order_id
+    order by oi.product_id
+  loop
+    select * into v_prod
+    from public.products
+    where id = v_item.product_id;
+
+    v_new_qty := v_prod.quantity - v_item.quantity;
+    v_new_status := case
+      when v_new_qty = 0 then 'out_of_stock'::public.availability_status
+      when v_new_qty <= v_prod.low_stock_threshold then 'low_stock'::public.availability_status
+      else v_prod.availability_status
+    end;
+
+    update public.products
+    set quantity = v_new_qty, availability_status = v_new_status
+    where id = v_prod.id;
+
+    insert into public.inventory_movements (
+      product_id,
+      seller_id,
+      change_amount,
+      previous_quantity,
+      new_quantity,
+      movement_type,
+      note,
+      created_by
+    ) values (
+      v_prod.id,
+      v_item.seller_id,
+      -v_item.quantity,
+      v_prod.quantity,
+      v_new_qty,
+      'sale',
+      format('Order %s', v_order.order_number),
+      coalesce(p_actor_id, v_order.customer_id)
+    );
+  end loop;
+
+  update public.payments
+  set
+    razorpay_payment_id = coalesce(p_razorpay_payment_id, razorpay_payment_id),
+    razorpay_signature = coalesce(p_razorpay_signature, razorpay_signature),
+    status = 'captured',
+    processed_webhook_events = v_events
+  where id = v_payment.id;
+
+  update public.orders
+  set order_status = 'confirmed'
+  where id = p_order_id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'idempotent', false,
+    'order_status', 'confirmed',
+    'payment_status', 'captured'
+  );
+end;
+$$;
+
+revoke execute on function public.finalize_captured_payment(
+  uuid, text, text, text, text, uuid
+) from public, anon, authenticated;
+grant execute on function public.finalize_captured_payment(
+  uuid, text, text, text, text, uuid
+) to service_role;

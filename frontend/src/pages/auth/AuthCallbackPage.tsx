@@ -56,11 +56,17 @@ export function AuthCallbackPage() {
       }
 
       await refreshProfile();
-      const { data: profile } = await supabase
+      const { data: profile, error: profileErr } = await supabase
         .from('profiles')
         .select('id, role')
         .eq('id', session.user.id)
         .maybeSingle();
+
+      if (profileErr) {
+        setStatus('error');
+        setErrorMessage(profileErr.message || 'Unable to load your account profile.');
+        return;
+      }
 
       const portalParam = searchParams.get('portal');
       const portal =

@@ -21,15 +21,19 @@ Deno.serve(async (req) => {
     if (!auth || !('user' in auth) || !auth.user) return errorResponse('Authentication required', 401, 'UNAUTHORISED');
 
     const body = await req.json();
-    const items: CheckoutItemInput[] = body.items ?? [];
-    const shippingAddress = body.shippingAddress;
+    const rawItems: CheckoutItemInput[] = body.items ?? [];
+    const shippingAddress = body.shippingAddress ?? {};
     const fulfilmentChoices: FulfilmentChoice[] = body.fulfilmentChoices ?? [];
+    const attemptKey: string | null = typeof body.attemptKey === 'string' && body.attemptKey.trim()
+      ? body.attemptKey.trim()
+      : null;
+    const expectedTotalPaise: number | null =
+      typeof body.expectedTotalPaise === 'number' && Number.isInteger(body.expectedTotalPaise)
+        ? body.expectedTotalPaise
+        : null;
 
-    if (!Array.isArray(items) || items.length === 0) {
+    if (!Array.isArray(rawItems) || rawItems.length === 0) {
       return errorResponse('Cart is empty');
-    }
-    if (!shippingAddress?.locality || !shippingAddress?.city || !shippingAddress?.pincode) {
-      return errorResponse('Complete delivery address (locality, city, pincode) is required');
     }
 
     const rzpKeyId = Deno.env.get('RAZORPAY_KEY_ID');
@@ -43,8 +47,42 @@ Deno.serve(async (req) => {
     }
 
     const admin = getServiceClient();
-    const productIds = items.map((i) => i.productId);
 
+    // Idempotent reuse of an existing pending order for the same customer attemptKey
+    if (attemptKey) {
+      const { data: existingOrder } = await admin
+        .from('orders')
+        .select('id, order_number, order_status, payments ( razorpay_order_id, amount_paise, amount, currency, status )')
+        .eq('customer_id', auth.user.id)
+        .eq('attempt_key', attemptKey)
+        .maybeSingle();
+
+      const existingPayment = (existingOrder as any)?.payments?.[0];
+      if (existingOrder && existingOrder.order_status === 'pending_payment' && existingPayment?.razorpay_order_id) {
+        return jsonResponse({
+          orderId: existingOrder.id,
+          orderNumber: existingOrder.order_number,
+          razorpayOrderId: existingPayment.razorpay_order_id,
+          amountPaise: existingPayment.amount_paise ?? Math.round(Number(existingPayment.amount) * 100),
+          currency: existingPayment.currency ?? 'INR',
+          keyId: rzpKeyId,
+          reused: true,
+        });
+      }
+    }
+
+    // Normalize basket by aggregating quantities per unique productId
+    const aggregatedMap = new Map<string, number>();
+    for (const input of rawItems) {
+      const pid = typeof input.productId === 'string' ? input.productId.trim() : '';
+      const qty = Number(input.quantity);
+      if (!pid || !Number.isInteger(qty) || qty <= 0) {
+        return errorResponse('Invalid item or quantity');
+      }
+      aggregatedMap.set(pid, (aggregatedMap.get(pid) ?? 0) + qty);
+    }
+
+    const productIds = Array.from(aggregatedMap.keys());
     const { data: products, error: prodErr } = await admin
       .from('products')
       .select(`
@@ -58,28 +96,29 @@ Deno.serve(async (req) => {
     }
 
     const productMap = new Map(products.map((p: any) => [p.id, p]));
-    const sellerGroups = new Map<string, { seller: any; items: any[]; subtotal: number; fulfilmentType: 'delivery' | 'collection' }>();
+    const sellerGroups = new Map<string, { seller: any; items: any[]; subtotalPaise: number; fulfilmentType: 'delivery' | 'collection' }>();
 
-    let subtotal = 0;
-    for (const input of items) {
-      const qty = Number(input.quantity);
-      if (!Number.isInteger(qty) || qty <= 0) {
-        return errorResponse('Invalid item quantity');
-      }
-      const product: any = productMap.get(input.productId);
-      if (!product) return errorResponse(`Product not found: ${input.productId}`, 404);
+    let subtotalPaise = 0;
+    for (const [productId, qty] of aggregatedMap.entries()) {
+      const product: any = productMap.get(productId);
+      if (!product) return errorResponse(`Product not found: ${productId}`, 404);
       if (product.moderation_status !== 'approved' || product.jeweller_profiles.verification_status !== 'approved') {
         return errorResponse(`${product.name} is currently unavailable`);
       }
-      if (product.availability_status === 'out_of_stock' || product.availability_status === 'temporarily_unavailable' || product.availability_status === 'archived') {
+      if (
+        product.availability_status === 'out_of_stock' ||
+        product.availability_status === 'temporarily_unavailable' ||
+        product.availability_status === 'archived'
+      ) {
         return errorResponse(`${product.name} is currently out of stock or unavailable`);
       }
       if (product.quantity < qty) {
-        return errorResponse(`Only ${product.quantity} left for ${product.name}`);
+        return errorResponse(`Only ${product.quantity} left for ${product.name}`, 409, 'OUT_OF_STOCK');
       }
 
-      const lineTotal = Number(product.price) * qty;
-      subtotal += lineTotal;
+      const unitPaise = Math.round(Number(product.price) * 100);
+      const linePaise = unitPaise * qty;
+      subtotalPaise += linePaise;
 
       const choice = fulfilmentChoices.find((c) => c.sellerId === product.seller_id);
       const fulfilmentType: 'delivery' | 'collection' = choice?.fulfilmentType === 'collection' ? 'collection' : 'delivery';
@@ -94,17 +133,24 @@ Deno.serve(async (req) => {
       const group = sellerGroups.get(product.seller_id) ?? {
         seller: product.jeweller_profiles,
         items: [],
-        subtotal: 0,
+        subtotalPaise: 0,
         fulfilmentType,
       };
-      group.items.push({ product, qty, lineTotal });
-      group.subtotal += lineTotal;
+      group.items.push({ product, qty, lineTotal: Number((linePaise / 100).toFixed(2)) });
+      group.subtotalPaise += linePaise;
       sellerGroups.set(product.seller_id, group);
     }
 
+    const hasDeliveryGroup = Array.from(sellerGroups.values()).some((g) => g.fulfilmentType === 'delivery');
+    if (!shippingAddress.recipient_name || !shippingAddress.phone) {
+      return errorResponse('Recipient name and mobile number are required');
+    }
+    if (hasDeliveryGroup && (!shippingAddress.line1 || !shippingAddress.locality || !shippingAddress.city || !shippingAddress.pincode)) {
+      return errorResponse('Complete delivery address (street, locality, city, pincode) is required for delivery');
+    }
+
     // Calculate delivery fee per seller group using configured DeliveryProvider
-    const provider = getDeliveryProvider();
-    let deliveryTotal = 0;
+    let deliveryTotalPaise = 0;
     const shipmentDrafts: Array<{
       seller_id: string;
       fulfilment_type: 'delivery' | 'collection';
@@ -127,6 +173,7 @@ Deno.serve(async (req) => {
           raw_response: null,
         });
       } else {
+        const provider = getDeliveryProvider();
         const quote = await provider.getQuote({
           pickupPincode: group.seller.pincode,
           pickupLat: group.seller.latitude,
@@ -134,7 +181,7 @@ Deno.serve(async (req) => {
           dropPincode: shippingAddress.pincode,
           dropLat: shippingAddress.latitude ?? null,
           dropLng: shippingAddress.longitude ?? null,
-          orderValue: group.subtotal,
+          orderValue: Number((group.subtotalPaise / 100).toFixed(2)),
         });
         if (!quote.serviceable) {
           return errorResponse(
@@ -143,12 +190,13 @@ Deno.serve(async (req) => {
             'NOT_SERVICEABLE'
           );
         }
-        deliveryTotal += quote.deliveryFee;
+        const feePaise = Math.round(Number(quote.deliveryFee) * 100);
+        deliveryTotalPaise += feePaise;
         shipmentDrafts.push({
           seller_id: sellerId,
           fulfilment_type: 'delivery',
           provider_name: quote.providerName,
-          delivery_fee: quote.deliveryFee,
+          delivery_fee: Number((feePaise / 100).toFixed(2)),
           estimated_minutes: quote.estimatedMinutes,
           status: 'quoted',
           raw_response: quote.raw ?? null,
@@ -156,8 +204,18 @@ Deno.serve(async (req) => {
       }
     }
 
-    const totalAmount = Number((subtotal + deliveryTotal).toFixed(2));
-    const amountPaise = Math.round(totalAmount * 100);
+    const amountPaise = subtotalPaise + deliveryTotalPaise;
+    if (expectedTotalPaise !== null && expectedTotalPaise !== amountPaise) {
+      return errorResponse(
+        'Item prices or delivery fees changed. Please review your order total before paying.',
+        409,
+        'REPRICE_REQUIRED'
+      );
+    }
+
+    const subtotal = Number((subtotalPaise / 100).toFixed(2));
+    const deliveryTotal = Number((deliveryTotalPaise / 100).toFixed(2));
+    const totalAmount = Number((amountPaise / 100).toFixed(2));
     const orderNumber = `AUR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 
     // Create Razorpay order server-side
@@ -172,7 +230,7 @@ Deno.serve(async (req) => {
         amount: amountPaise,
         currency: 'INR',
         receipt: orderNumber,
-        notes: { customer_id: auth.user.id },
+        notes: { customer_id: auth.user.id, attempt_key: attemptKey ?? '' },
       }),
     });
 
@@ -181,56 +239,44 @@ Deno.serve(async (req) => {
       return errorResponse(rzpData?.error?.description ?? 'Razorpay order creation failed', 502, 'RAZORPAY_ERROR');
     }
 
-    // Persist order, order_items, shipments, and payment record
-    const { data: order, error: orderErr } = await admin
-      .from('orders')
-      .insert({
-        order_number: orderNumber,
-        customer_id: auth.user.id,
-        shipping_address: shippingAddress,
-        customer_locality: shippingAddress.locality,
-        customer_city: shippingAddress.city,
-        customer_pincode: shippingAddress.pincode,
-        customer_latitude: shippingAddress.latitude ?? null,
-        customer_longitude: shippingAddress.longitude ?? null,
-        subtotal: Number(subtotal.toFixed(2)),
-        delivery_total: Number(deliveryTotal.toFixed(2)),
-        total_amount: totalAmount,
-        order_status: 'pending_payment',
-      })
-      .select()
-      .single();
-
-    if (orderErr || !order) {
-      return errorResponse('Failed to save order', 500);
-    }
-
     const orderItemsPayload = Array.from(sellerGroups.values()).flatMap((group) =>
       group.items.map(({ product, qty, lineTotal }) => ({
-        order_id: order.id,
         seller_id: product.seller_id,
         product_id: product.id,
         product_name: product.name,
         product_image: product.primary_image,
         unit_price: product.price,
         quantity: qty,
-        line_total: Number(lineTotal.toFixed(2)),
+        line_total: lineTotal,
         fulfilment_type: group.fulfilmentType,
       }))
     );
 
-    await admin.from('order_items').insert(orderItemsPayload);
-    await admin.from('shipments').insert(shipmentDrafts.map((s) => ({ ...s, order_id: order.id })));
-    await admin.from('payments').insert({
-      order_id: order.id,
-      razorpay_order_id: rzpData.id,
-      amount: totalAmount,
-      currency: 'INR',
-      status: 'pending',
+    const { data: orderId, error: atomicErr } = await admin.rpc('create_checkout_order_atomic', {
+      p_order_number: orderNumber,
+      p_customer_id: auth.user.id,
+      p_attempt_key: attemptKey,
+      p_shipping_address: shippingAddress,
+      p_customer_locality: shippingAddress.locality ?? null,
+      p_customer_city: shippingAddress.city ?? null,
+      p_customer_pincode: shippingAddress.pincode ?? null,
+      p_customer_latitude: shippingAddress.latitude ?? null,
+      p_customer_longitude: shippingAddress.longitude ?? null,
+      p_subtotal: subtotal,
+      p_delivery_total: deliveryTotal,
+      p_total_amount: totalAmount,
+      p_amount_paise: amountPaise,
+      p_razorpay_order_id: rzpData.id,
+      p_items: orderItemsPayload,
+      p_shipments: shipmentDrafts,
     });
 
+    if (atomicErr || !orderId) {
+      return errorResponse(atomicErr?.message ?? 'Failed to save order atomically', 500);
+    }
+
     return jsonResponse({
-      orderId: order.id,
+      orderId,
       orderNumber,
       razorpayOrderId: rzpData.id,
       amountPaise,

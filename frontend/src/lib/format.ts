@@ -1,10 +1,12 @@
 import { AvailabilityStatus } from '../types';
 
 export function formatINR(amount: number): string {
+  const hasFraction = Math.round(amount * 100) % 100 !== 0;
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
-    maximumFractionDigits: 0,
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: 2,
   }).format(amount);
 }
 

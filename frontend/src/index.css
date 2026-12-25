@@ -36,3 +36,11 @@ body {
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+.pb-mobile-nav {
+  padding-bottom: calc(57px + env(safe-area-inset-bottom, 0px));
+}
+
+.bottom-above-mobile-nav {
+  bottom: calc(57px + env(safe-area-inset-bottom, 0px));
+}

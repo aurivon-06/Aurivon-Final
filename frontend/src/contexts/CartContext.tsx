@@ -1,67 +1,183 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from 'react';
+import { User } from '@supabase/supabase-js';
 import { CartItem, MarketplaceProduct } from '../types';
 import { useAuth } from './AuthContext';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
+
+export interface BuyNowIntent {
+  productId: string;
+  quantity: number;
+  createdAt: number;
+}
 
 interface CartContextValue {
   items: CartItem[];
   totalCount: number;
   subtotal: number;
+  buyNowIntent: BuyNowIntent | null;
   addItem: (product: MarketplaceProduct, quantity?: number) => void;
   updateQuantity: (productId: string, quantity: number) => void;
   removeItem: (productId: string) => void;
+  consumePurchasedItems: (productIds: string[]) => void;
   clearCart: () => void;
+  setBuyNowIntent: (productId: string, quantity: number) => void;
+  clearBuyNowIntent: () => void;
 }
 
-const STORAGE_KEY = 'aurivon_cart_v1';
+const GUEST_STORAGE_KEY = 'aurivon_cart_guest_v1';
+const BUY_NOW_STORAGE_KEY = 'aurivon_buy_now_intent_v1';
+const BUY_NOW_TTL_MS = 30 * 60 * 1000; // 30 minutes
+
+const userStorageKey = (userId: string) => `aurivon_cart_user_${userId}_v1`;
+
+function readCartFromStorage(key: string): CartItem[] {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? (JSON.parse(saved) as CartItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCartToStorage(key: string, items: CartItem[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(items));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function readBuyNowIntent(): BuyNowIntent | null {
+  try {
+    const raw = localStorage.getItem(BUY_NOW_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as BuyNowIntent;
+    if (
+      !parsed ||
+      typeof parsed.productId !== 'string' ||
+      !Number.isInteger(parsed.quantity) ||
+      parsed.quantity <= 0 ||
+      typeof parsed.createdAt !== 'number' ||
+      Date.now() - parsed.createdAt > BUY_NOW_TTL_MS
+    ) {
+      localStorage.removeItem(BUY_NOW_STORAGE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function mergeCartItems(base: CartItem[], incoming: CartItem[]): CartItem[] {
+  const map = new Map<string, CartItem>();
+  for (const item of base) {
+    map.set(item.productId, { ...item });
+  }
+  for (const item of incoming) {
+    const existing = map.get(item.productId);
+    if (existing) {
+      const maxQty = Math.max(existing.maxQuantity, item.maxQuantity);
+      map.set(item.productId, {
+        ...existing,
+        maxQuantity: maxQty,
+        quantity: Math.min(maxQty, existing.quantity + item.quantity),
+      });
+    } else {
+      map.set(item.productId, { ...item });
+    }
+  }
+  return Array.from(map.values());
+}
+
 const CartContext = createContext<CartContextValue | undefined>(undefined);
 
-export function CartProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
-  const [items, setItems] = useState<CartItem[]>(() => {
+function loadInitialCart(userId: string | null): CartItem[] {
+  if (!userId) {
+    return readCartFromStorage(GUEST_STORAGE_KEY);
+  }
+  const userSaved = readCartFromStorage(userStorageKey(userId));
+  const guestSaved = readCartFromStorage(GUEST_STORAGE_KEY);
+  const merged = guestSaved.length > 0 ? mergeCartItems(userSaved, guestSaved) : userSaved;
+  if (guestSaved.length > 0) {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? (JSON.parse(saved) as CartItem[]) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      localStorage.removeItem(GUEST_STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
-  }, [items]);
+    writeCartToStorage(userStorageKey(userId), merged);
+  }
+  return merged;
+}
 
-  // Best-effort sync with Supabase carts when signed in
+export function CartProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  return (
+    <CartProviderInner key={user?.id ?? 'guest'} user={user}>
+      {children}
+    </CartProviderInner>
+  );
+}
+
+function CartProviderInner({ children, user }: { children: ReactNode; user: User | null }) {
+  const activeKey = user ? userStorageKey(user.id) : GUEST_STORAGE_KEY;
+  const cartIdRef = useRef<string | null>(null);
+
+  const [items, setItems] = useState<CartItem[]>(() => loadInitialCart(user?.id ?? null));
+  const [buyNowIntent, setBuyNowIntentState] = useState<BuyNowIntent | null>(() => readBuyNowIntent());
+
+  // Persist active user/guest cart to its scoped storage key
+  useEffect(() => {
+    writeCartToStorage(activeKey, items);
+  }, [activeKey, items]);
+
+  // Ensure Supabase cart exists and sync upserts for current user
+  const ensureRemoteCartId = useCallback(async (uid: string): Promise<string | null> => {
+    if (!isSupabaseConfigured) return null;
+    if (cartIdRef.current) return cartIdRef.current;
+    const { data: cart } = await supabase
+      .from('carts')
+      .upsert({ user_id: uid }, { onConflict: 'user_id' })
+      .select('id')
+      .single();
+    if (cart?.id) {
+      cartIdRef.current = cart.id;
+      return cart.id;
+    }
+    return null;
+  }, []);
+
   useEffect(() => {
     if (!user || !isSupabaseConfigured || items.length === 0) return;
+    let cancelled = false;
     (async () => {
-      const { data: cart } = await supabase
-        .from('carts')
-        .upsert({ user_id: user.id }, { onConflict: 'user_id' })
-        .select('id')
-        .single();
-      if (!cart) return;
+      const cartId = await ensureRemoteCartId(user.id);
+      if (!cartId || cancelled) return;
       for (const item of items) {
+        if (cancelled) return;
         await supabase
           .from('cart_items')
           .upsert(
-            { cart_id: cart.id, product_id: item.productId, quantity: item.quantity },
+            { cart_id: cartId, product_id: item.productId, quantity: item.quantity },
             { onConflict: 'cart_id,product_id' }
           );
       }
     })();
-  }, [user, items]);
+    return () => {
+      cancelled = true;
+    };
+  }, [user, items, ensureRemoteCartId]);
 
-  const addItem = (product: MarketplaceProduct, quantity = 1) => {
+  const addItem = useCallback((product: MarketplaceProduct, quantity = 1) => {
     setItems((prev) => {
       const existing = prev.find((i) => i.productId === product.id);
       if (existing) {
         const nextQty = Math.min(product.quantity, existing.quantity + quantity);
-        return prev.map((i) => (i.productId === product.id ? { ...i, quantity: nextQty } : i));
+        return prev.map((i) =>
+          i.productId === product.id
+            ? { ...i, quantity: nextQty, maxQuantity: product.quantity, price: Number(product.price) }
+            : i
+        );
       }
       return [
         ...prev,
@@ -83,32 +199,116 @@ export function CartProvider({ children }: { children: ReactNode }) {
         },
       ];
     });
-  };
+  }, []);
 
-  const updateQuantity = (productId: string, quantity: number) => {
-    if (quantity <= 0) {
-      removeItem(productId);
-      return;
+  const removeItem = useCallback(
+    (productId: string) => {
+      setItems((prev) => prev.filter((i) => i.productId !== productId));
+      if (user && isSupabaseConfigured) {
+        void (async () => {
+          const cartId = await ensureRemoteCartId(user.id);
+          if (cartId) {
+            await supabase
+              .from('cart_items')
+              .delete()
+              .eq('cart_id', cartId)
+              .eq('product_id', productId);
+          }
+        })();
+      }
+    },
+    [user, ensureRemoteCartId]
+  );
+
+  const updateQuantity = useCallback(
+    (productId: string, quantity: number) => {
+      if (quantity <= 0) {
+        removeItem(productId);
+        return;
+      }
+      setItems((prev) =>
+        prev.map((i) =>
+          i.productId === productId ? { ...i, quantity: Math.min(i.maxQuantity, quantity) } : i
+        )
+      );
+    },
+    [removeItem]
+  );
+
+  const consumePurchasedItems = useCallback(
+    (productIds: string[]) => {
+      if (productIds.length === 0) return;
+      const purchasedSet = new Set(productIds);
+      setItems((prev) => prev.filter((i) => !purchasedSet.has(i.productId)));
+      if (user && isSupabaseConfigured) {
+        void (async () => {
+          const cartId = await ensureRemoteCartId(user.id);
+          if (cartId) {
+            await supabase
+              .from('cart_items')
+              .delete()
+              .eq('cart_id', cartId)
+              .in('product_id', productIds);
+          }
+        })();
+      }
+    },
+    [user, ensureRemoteCartId]
+  );
+
+  const clearCart = useCallback(() => {
+    setItems([]);
+    if (user && isSupabaseConfigured) {
+      void (async () => {
+        const cartId = await ensureRemoteCartId(user.id);
+        if (cartId) {
+          await supabase.from('cart_items').delete().eq('cart_id', cartId);
+        }
+      })();
     }
-    setItems((prev) =>
-      prev.map((i) =>
-        i.productId === productId ? { ...i, quantity: Math.min(i.maxQuantity, quantity) } : i
-      )
-    );
-  };
+  }, [user, ensureRemoteCartId]);
 
-  const removeItem = (productId: string) => {
-    setItems((prev) => prev.filter((i) => i.productId !== productId));
-  };
+  const setBuyNowIntent = useCallback((productId: string, quantity: number) => {
+    const intent: BuyNowIntent = {
+      productId,
+      quantity: Math.max(1, Math.floor(quantity)),
+      createdAt: Date.now(),
+    };
+    setBuyNowIntentState(intent);
+    try {
+      localStorage.setItem(BUY_NOW_STORAGE_KEY, JSON.stringify(intent));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
-  const clearCart = () => setItems([]);
+  const clearBuyNowIntent = useCallback(() => {
+    setBuyNowIntentState(null);
+    try {
+      localStorage.removeItem(BUY_NOW_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   const totalCount = items.reduce((sum, i) => sum + i.quantity, 0);
   const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
 
   return (
     <CartContext.Provider
-      value={{ items, totalCount, subtotal, addItem, updateQuantity, removeItem, clearCart }}
+      value={{
+        items,
+        totalCount,
+        subtotal,
+        buyNowIntent,
+        addItem,
+        updateQuantity,
+        removeItem,
+        consumePurchasedItems,
+        clearCart,
+        setBuyNowIntent,
+        clearBuyNowIntent,
+      }}
     >
       {children}
     </CartContext.Provider>

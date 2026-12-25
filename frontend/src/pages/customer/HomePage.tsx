@@ -15,12 +15,18 @@ export function HomePage() {
   const [liveProducts, setLiveProducts] = useState<MarketplaceProduct[]>([]);
   const [liveShops, setLiveShops] = useState<PublicShop[]>([]);
   const [loading, setLoading] = useState(isSupabaseConfigured);
+  const [loadError, setLoadError] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
 
     let cancelled = false;
     (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      setLoading(true);
+      setLoadError('');
       const [catRes, nearbyRes, shopsRes] = await Promise.all([
         supabase
           .from('categories')
@@ -42,6 +48,9 @@ export function HomePage() {
       ]);
 
       if (cancelled) return;
+      if (catRes.error || nearbyRes.error || shopsRes.error) {
+        setLoadError('Unable to load the latest catalogue right now. Please try again.');
+      }
       setLiveCategories((catRes.data as Category[]) ?? []);
       setLiveProducts((nearbyRes.data as MarketplaceProduct[]) ?? []);
       setLiveShops((shopsRes.data as PublicShop[]) ?? []);
@@ -51,7 +60,7 @@ export function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [location.latitude, location.longitude, location.city]);
+  }, [location.latitude, location.longitude, location.city, reloadTick]);
 
   const categories = isSupabaseConfigured ? liveCategories : DEMO_CATEGORIES;
   const allProducts = useMemo(
@@ -79,6 +88,18 @@ export function HomePage() {
 
   return (
     <main className="mx-auto max-w-7xl px-4 pb-10 sm:px-6 sm:pb-12">
+      {loadError && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-white p-4 text-sm text-red-700">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => setReloadTick((t) => t + 1)}
+            className="rounded-full bg-[#722631] px-4 py-1.5 text-xs font-medium text-white"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {/* Main Hero */}
       <section className="mt-4 overflow-hidden rounded-3xl border border-[#B38738]/25 bg-white sm:mt-6">
         <div className="grid items-center lg:grid-cols-2">
