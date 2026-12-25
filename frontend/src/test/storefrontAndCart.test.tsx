@@ -5,6 +5,8 @@ import { ProductDetailPage } from '../pages/customer/ProductDetailPage';
 import { CartProvider, useCart } from '../contexts/CartContext';
 import { getDemoProducts } from '../lib/demoData';
 import { calculateRentalQuote, RENTAL_X_FACTOR } from '../lib/rental';
+import { buildQualityReport } from '../lib/imageEnhancer';
+import { ImageUploader } from '../components/ImageUploader';
 
 const mockUseAuth = vi.fn();
 
@@ -167,5 +169,39 @@ describe('Storefront Purchase Bar & Cart Isolation', () => {
     const incDays = screen.getByRole('button', { name: /increase rental days/i });
     fireEvent.click(incDays); // 2 days
     expect(screen.getByText(/rent \(2d\)/i)).toBeInTheDocument();
+  });
+
+  it('flags blurry, dark, and low-res product photos in buildQualityReport', () => {
+    const good = buildQualityReport(1000, 1200, 220, 130);
+    expect(good.qualityLabel).toBe('Good');
+    expect(good.warnings).toHaveLength(0);
+
+    const poor = buildQualityReport(400, 400, 30, 35);
+    expect(poor.qualityLabel).toBe('Needs Attention');
+    expect(poor.warnings.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('enables product photo enhancer only for product-images bucket, not shop-media profile photos', () => {
+    const { rerender } = render(
+      <ImageUploader
+        bucket="shop-media"
+        userId="u1"
+        images={[]}
+        onChange={vi.fn()}
+        label="Shop Profile Photo"
+      />
+    );
+    expect(screen.queryByText(/automatically checked for blur/i)).not.toBeInTheDocument();
+
+    rerender(
+      <ImageUploader
+        bucket="product-images"
+        userId="u1"
+        images={[]}
+        onChange={vi.fn()}
+        label="Product Photographs"
+      />
+    );
+    expect(screen.getByText(/automatically checked for blur/i)).toBeInTheDocument();
   });
 });

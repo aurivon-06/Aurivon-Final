@@ -117,7 +117,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setProfileError(null);
   }, []);
 
-  const loading = sessionLoading || (Boolean(user) && profileStatus === 'loading');
+  const loading =
+    sessionLoading ||
+    (Boolean(user) && (profileStatus === 'idle' || profileStatus === 'loading'));
 
   return (
     <AuthContext.Provider
