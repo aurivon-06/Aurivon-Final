@@ -33,6 +33,11 @@ export function ProductCard({ product }: ProductCardProps) {
         >
           {badge.label}
         </span>
+        {product.rental_enabled && (
+          <span className="absolute top-2.5 right-2.5 rounded-full border border-[#B38738]/40 bg-white/95 px-2 py-0.5 text-[10px] font-semibold text-[#722631]">
+            Rent Available
+          </span>
+        )}
       </Link>
 
       <div className="flex flex-1 flex-col p-3.5">

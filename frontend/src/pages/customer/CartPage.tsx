@@ -73,6 +73,11 @@ export function CartPage() {
                       <Link to={`/products/${item.slug}`} className="line-clamp-1 font-medium text-[#252525] hover:text-[#722631]">
                         {item.name}
                       </Link>
+                      {item.purchaseMode === 'rent' && item.rentalDays && (
+                        <p className="mt-0.5 text-[11px] font-medium text-[#B38738]">
+                          Rental • {item.rentalDays} {item.rentalDays === 1 ? 'day' : 'days'}
+                        </p>
+                      )}
                       <p className="mt-1 text-sm font-semibold text-[#722631]">{formatINR(item.price)}</p>
                       <div className="mt-2 flex items-center gap-3">
                         <div className="inline-flex items-center rounded-full border border-neutral-200">

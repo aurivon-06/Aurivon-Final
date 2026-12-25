@@ -2,9 +2,13 @@ import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts';
 import { getAuthenticatedUser, getServiceClient } from '../_shared/supabaseAdmin.ts';
 import { getDeliveryProvider } from '../_shared/deliveryProvider.ts';
 
+const RENTAL_X_FACTOR = 0.10; // 4% margin + 3% depreciation + 3% risk
+
 interface CheckoutItemInput {
   productId: string;
   quantity: number;
+  purchaseMode?: 'buy' | 'rent';
+  rentalDays?: number;
 }
 
 interface FulfilmentChoice {
@@ -73,13 +77,20 @@ Deno.serve(async (req) => {
 
     // Normalize basket by aggregating quantities per unique productId
     const aggregatedMap = new Map<string, number>();
+    const modeMap = new Map<string, { purchaseMode: 'buy' | 'rent'; rentalDays: number | null }>();
     for (const input of rawItems) {
       const pid = typeof input.productId === 'string' ? input.productId.trim() : '';
       const qty = Number(input.quantity);
       if (!pid || !Number.isInteger(qty) || qty <= 0) {
         return errorResponse('Invalid item or quantity');
       }
+      const purchaseMode = input.purchaseMode === 'rent' ? 'rent' : 'buy';
+      const rentalDays = purchaseMode === 'rent' ? Number(input.rentalDays) : null;
+      if (purchaseMode === 'rent' && (!Number.isInteger(rentalDays) || (rentalDays ?? 0) < 1 || (rentalDays ?? 0) > 30)) {
+        return errorResponse('Invalid rental days (must be between 1 and 30)');
+      }
       aggregatedMap.set(pid, (aggregatedMap.get(pid) ?? 0) + qty);
+      modeMap.set(pid, { purchaseMode, rentalDays });
     }
 
     const productIds = Array.from(aggregatedMap.keys());
@@ -116,7 +127,11 @@ Deno.serve(async (req) => {
         return errorResponse(`Only ${product.quantity} left for ${product.name}`, 409, 'OUT_OF_STOCK');
       }
 
-      const unitPaise = Math.round(Number(product.price) * 100);
+      const modeInfo = modeMap.get(productId) ?? { purchaseMode: 'buy' as const, rentalDays: null };
+      const unitPaise =
+        modeInfo.purchaseMode === 'rent' && modeInfo.rentalDays
+          ? Math.round(modeInfo.rentalDays * RENTAL_X_FACTOR * Number(product.price) * 100)
+          : Math.round(Number(product.price) * 100);
       const linePaise = unitPaise * qty;
       subtotalPaise += linePaise;
 

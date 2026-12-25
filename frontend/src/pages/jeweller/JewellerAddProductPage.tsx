@@ -3,7 +3,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabaseClient';
 import { Category } from '../../types';
-import { slugify } from '../../lib/format';
+import { slugify, formatINR } from '../../lib/format';
+import { calculateRentalQuote, RENTAL_X_FACTOR } from '../../lib/rental';
 import { ImageUploader, UploadedImage } from '../../components/ImageUploader';
 import { JewellerLayout } from './JewellerLayout';
 
@@ -25,6 +26,7 @@ export function JewellerAddProductPage() {
   const [quantity, setQuantity] = useState('1');
   const [sku, setSku] = useState('');
   const [description, setDescription] = useState('');
+  const [rentalEnabled, setRentalEnabled] = useState(false);
   const [images, setImages] = useState<UploadedImage[]>([]);
 
   const [loading, setLoading] = useState(true);
@@ -62,6 +64,7 @@ export function JewellerAddProductPage() {
           setQuantity(reuseId ? '1' : String(prod.quantity));
           setSku(reuseId ? '' : prod.sku ?? '');
           setDescription(prod.description ?? '');
+          setRentalEnabled(Boolean((prod as any).rental_enabled));
 
           // Only preload photos when editing; for a New Arrival, seller takes/uploads fresh photos
           if (editProductId) {
@@ -170,6 +173,13 @@ export function JewellerAddProductPage() {
       }
 
       if (productId) {
+        // Best-effort update for rental_enabled (requires 009_rental_jewellery.sql migration)
+        await supabase
+          .from('products')
+          .update({ rental_enabled: rentalEnabled } as any)
+          .eq('id', productId)
+          .eq('seller_id', sellerId);
+
         await supabase.from('product_images').insert(
           images.map((img, idx) => ({
             product_id: productId,
@@ -300,6 +310,25 @@ export function JewellerAddProductPage() {
                 className="mt-1 w-full rounded-xl border border-neutral-200 px-3.5 py-2.5 text-sm focus:border-[#B38738] focus:outline-none"
               />
             </div>
+
+            <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-[#B38738]/30 bg-[#FAF8F5] p-3.5">
+              <input
+                type="checkbox"
+                checked={rentalEnabled}
+                onChange={(e) => setRentalEnabled(e.target.checked)}
+                className="mt-0.5 accent-[#722631]"
+              />
+              <span className="text-xs text-[#252525]">
+                <span className="block font-semibold">Offer this piece for daily rental</span>
+                <span className="mt-0.5 block text-neutral-600">
+                  Customers can rent at {(RENTAL_X_FACTOR * 100).toFixed(0)}%/day (
+                  {Number(price) > 0
+                    ? `${formatINR(calculateRentalQuote(Number(price), 1).dailyRate)}/day`
+                    : 'day × X_Factor × cost'}
+                  ).
+                </span>
+              </span>
+            </label>
 
             {error && <p className="rounded-xl bg-red-50 p-3 text-xs text-red-700">{error}</p>}
 
