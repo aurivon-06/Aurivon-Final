@@ -67,6 +67,7 @@ export interface MarketplaceProduct {
   primary_image: string;
   availability_status: AvailabilityStatus;
   is_trending: boolean;
+  rental_enabled?: boolean;
   created_at: string;
   shop_name: string;
   shop_slug: string;
@@ -106,4 +107,6 @@ export interface CartItem {
   shopProfileImage: string;
   deliveryEnabled: boolean;
   collectionEnabled: boolean;
+  purchaseMode?: 'buy' | 'rent';
+  rentalDays?: number;
 }

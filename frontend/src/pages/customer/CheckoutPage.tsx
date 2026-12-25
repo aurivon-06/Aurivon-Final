@@ -7,6 +7,7 @@ import { useLocationContext } from '../../contexts/LocationContext';
 import { isSupabaseConfigured, supabase } from '../../lib/supabaseClient';
 import { getDemoProducts } from '../../lib/demoData';
 import { formatINR } from '../../lib/format';
+import { calculateRentalQuote, clampRentalDays } from '../../lib/rental';
 import { CartItem } from '../../types';
 
 declare global {
@@ -74,12 +75,15 @@ export function CheckoutPage() {
           setBuyNowItem(null);
           setBuyNowError('Selected piece is no longer available.');
         } else {
+          const isRent = buyNowIntent.purchaseMode === 'rent' && Boolean(demo.rental_enabled);
+          const days = isRent ? clampRentalDays(buyNowIntent.rentalDays ?? 1) : undefined;
+          const unitPrice = isRent && days ? calculateRentalQuote(Number(demo.price), days).total : Number(demo.price);
           setBuyNowItem({
             productId: demo.id,
             sellerId: demo.seller_id,
             name: demo.name,
             slug: demo.slug,
-            price: Number(demo.price),
+            price: unitPrice,
             quantity: Math.min(demo.quantity, buyNowIntent.quantity),
             maxQuantity: demo.quantity,
             primaryImage: demo.primary_image,
@@ -89,6 +93,8 @@ export function CheckoutPage() {
             shopProfileImage: demo.shop_profile_image,
             deliveryEnabled: demo.delivery_enabled,
             collectionEnabled: demo.collection_enabled,
+            purchaseMode: isRent ? 'rent' : 'buy',
+            rentalDays: days,
           });
         }
         setBuyNowLoading(false);
@@ -126,12 +132,16 @@ export function CheckoutPage() {
         return;
       }
 
+      const isRent = buyNowIntent.purchaseMode === 'rent';
+      const days = isRent ? clampRentalDays(buyNowIntent.rentalDays ?? 1) : undefined;
+      const unitPrice = isRent && days ? calculateRentalQuote(Number(row.price), days).total : Number(row.price);
+
       setBuyNowItem({
         productId: row.id,
         sellerId: row.seller_id,
         name: row.name,
         slug: row.slug,
-        price: Number(row.price),
+        price: unitPrice,
         quantity: Math.min(row.quantity, buyNowIntent.quantity),
         maxQuantity: row.quantity,
         primaryImage: row.primary_image,
@@ -141,6 +151,8 @@ export function CheckoutPage() {
         shopProfileImage: row.jeweller_profiles.profile_image,
         deliveryEnabled: row.jeweller_profiles.delivery_enabled,
         collectionEnabled: row.jeweller_profiles.collection_enabled,
+        purchaseMode: isRent ? 'rent' : 'buy',
+        rentalDays: days,
       });
       setBuyNowLoading(false);
     })();
@@ -419,7 +431,12 @@ export function CheckoutPage() {
         body: {
           attemptKey: attemptKeyRef.current,
           expectedTotalPaise,
-          items: checkoutItems.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+          items: checkoutItems.map((i) => ({
+            productId: i.productId,
+            quantity: i.quantity,
+            purchaseMode: i.purchaseMode ?? 'buy',
+            rentalDays: i.rentalDays,
+          })),
           shippingAddress: allCollection
             ? {
                 recipient_name: recipientName.trim(),
@@ -655,7 +672,10 @@ export function CheckoutPage() {
               {checkoutItems.map((item) => (
                 <div key={item.productId} className="flex items-start justify-between gap-3 text-xs">
                   <div className="min-w-0">
-                    <p className="font-medium text-[#252525]">{item.name}</p>
+                    <p className="font-medium text-[#252525]">
+                      {item.name}
+                      {item.purchaseMode === 'rent' && item.rentalDays ? ` (Rental • ${item.rentalDays}d)` : ''}
+                    </p>
                     <p className="text-neutral-500">
                       {item.shopName} • Qty {item.quantity} × {formatINR(item.price)}
                     </p>

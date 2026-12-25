@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ProductDetailPage } from '../pages/customer/ProductDetailPage';
 import { CartProvider, useCart } from '../contexts/CartContext';
 import { getDemoProducts } from '../lib/demoData';
+import { calculateRentalQuote, RENTAL_X_FACTOR } from '../lib/rental';
 
 const mockUseAuth = vi.fn();
 
@@ -140,5 +141,31 @@ describe('Storefront Purchase Bar & Cart Isolation', () => {
     // Clearing Buy Now intent leaves bag untouched
     fireEvent.click(screen.getByText('ClearBuyNow'));
     expect(screen.getByTestId('buy-now')).toHaveTextContent('none');
+  });
+
+  it('calculates rental price as days * X_Factor * cost and toggles Buy/Rent on rental-enabled items', () => {
+    const quote = calculateRentalQuote(1000, 3);
+    expect(RENTAL_X_FACTOR).toBe(0.1);
+    expect(quote.dailyRate).toBe(100);
+    expect(quote.total).toBe(300);
+
+    const rentalProduct = getDemoProducts().find((p) => p.rental_enabled)!;
+    render(
+      <CartProvider>
+        <MemoryRouter initialEntries={[`/products/${rentalProduct.slug}`]}>
+          <Routes>
+            <Route path="/products/:slug" element={<ProductDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </CartProvider>
+    );
+
+    const rentToggle = screen.getByRole('button', { name: /rent \(/i });
+    fireEvent.click(rentToggle);
+    expect(screen.getByRole('button', { name: /rent now/i })).toBeInTheDocument();
+
+    const incDays = screen.getByRole('button', { name: /increase rental days/i });
+    fireEvent.click(incDays); // 2 days
+    expect(screen.getByText(/rent \(2d\)/i)).toBeInTheDocument();
   });
 });

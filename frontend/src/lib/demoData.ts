@@ -106,6 +106,7 @@ interface RawDemoProduct {
   primary_image: string;
   availability_status: MarketplaceProduct['availability_status'];
   is_trending: boolean;
+  rental_enabled?: boolean;
   created_at: string;
 }
 
@@ -136,6 +137,7 @@ const RAW_DEMO_PRODUCTS: RawDemoProduct[] = [
     primary_image: 'https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?auto=format&fit=crop&w=800&q=80',
     availability_status: 'available',
     is_trending: true,
+    rental_enabled: true,
     created_at: '2026-12-23T09:00:00Z',
   },
   {
@@ -332,6 +334,7 @@ export function getDemoProducts(opts?: {
       primary_image: p.primary_image,
       availability_status: p.availability_status,
       is_trending: p.is_trending,
+      rental_enabled: Boolean(p.rental_enabled),
       created_at: p.created_at,
       shop_name: shop.shop_name,
       shop_slug: shop.slug,

@@ -1,12 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import { User } from '@supabase/supabase-js';
 import { CartItem, MarketplaceProduct } from '../types';
+import { calculateRentalQuote, clampRentalDays } from '../lib/rental';
 import { useAuth } from './AuthContext';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
 
 export interface BuyNowIntent {
   productId: string;
   quantity: number;
+  purchaseMode?: 'buy' | 'rent';
+  rentalDays?: number;
   createdAt: number;
 }
 
@@ -15,12 +18,20 @@ interface CartContextValue {
   totalCount: number;
   subtotal: number;
   buyNowIntent: BuyNowIntent | null;
-  addItem: (product: MarketplaceProduct, quantity?: number) => void;
+  addItem: (
+    product: MarketplaceProduct,
+    quantity?: number,
+    options?: { purchaseMode?: 'buy' | 'rent'; rentalDays?: number }
+  ) => void;
   updateQuantity: (productId: string, quantity: number) => void;
   removeItem: (productId: string) => void;
   consumePurchasedItems: (productIds: string[]) => void;
   clearCart: () => void;
-  setBuyNowIntent: (productId: string, quantity: number) => void;
+  setBuyNowIntent: (
+    productId: string,
+    quantity: number,
+    options?: { purchaseMode?: 'buy' | 'rent'; rentalDays?: number }
+  ) => void;
   clearBuyNowIntent: () => void;
 }
 
@@ -168,38 +179,63 @@ function CartProviderInner({ children, user }: { children: ReactNode; user: User
     };
   }, [user, items, ensureRemoteCartId]);
 
-  const addItem = useCallback((product: MarketplaceProduct, quantity = 1) => {
-    setItems((prev) => {
-      const existing = prev.find((i) => i.productId === product.id);
-      if (existing) {
-        const nextQty = Math.min(product.quantity, existing.quantity + quantity);
-        return prev.map((i) =>
-          i.productId === product.id
-            ? { ...i, quantity: nextQty, maxQuantity: product.quantity, price: Number(product.price) }
-            : i
-        );
-      }
-      return [
-        ...prev,
-        {
-          productId: product.id,
-          sellerId: product.seller_id,
-          name: product.name,
-          slug: product.slug,
-          price: Number(product.price),
-          quantity: Math.min(product.quantity, quantity),
-          maxQuantity: product.quantity,
-          primaryImage: product.primary_image,
-          shopName: product.shop_name,
-          shopSlug: product.shop_slug,
-          shopLocality: product.shop_locality,
-          shopProfileImage: product.shop_profile_image,
-          deliveryEnabled: product.delivery_enabled,
-          collectionEnabled: product.collection_enabled,
-        },
-      ];
-    });
-  }, []);
+  const addItem = useCallback(
+    (
+      product: MarketplaceProduct,
+      quantity = 1,
+      options?: { purchaseMode?: 'buy' | 'rent'; rentalDays?: number }
+    ) => {
+      const purchaseMode: 'buy' | 'rent' =
+        options?.purchaseMode === 'rent' && product.rental_enabled ? 'rent' : 'buy';
+      const rentalDays =
+        purchaseMode === 'rent' ? clampRentalDays(options?.rentalDays ?? 1) : undefined;
+      const effectivePrice =
+        purchaseMode === 'rent' && rentalDays
+          ? calculateRentalQuote(Number(product.price), rentalDays).total
+          : Number(product.price);
+
+      setItems((prev) => {
+        const existing = prev.find((i) => i.productId === product.id);
+        if (existing) {
+          const nextQty = Math.min(product.quantity, existing.quantity + quantity);
+          return prev.map((i) =>
+            i.productId === product.id
+              ? {
+                  ...i,
+                  quantity: nextQty,
+                  maxQuantity: product.quantity,
+                  price: effectivePrice,
+                  purchaseMode,
+                  rentalDays,
+                }
+              : i
+          );
+        }
+        return [
+          ...prev,
+          {
+            productId: product.id,
+            sellerId: product.seller_id,
+            name: product.name,
+            slug: product.slug,
+            price: effectivePrice,
+            quantity: Math.min(product.quantity, quantity),
+            maxQuantity: product.quantity,
+            primaryImage: product.primary_image,
+            shopName: product.shop_name,
+            shopSlug: product.shop_slug,
+            shopLocality: product.shop_locality,
+            shopProfileImage: product.shop_profile_image,
+            deliveryEnabled: product.delivery_enabled,
+            collectionEnabled: product.collection_enabled,
+            purchaseMode,
+            rentalDays,
+          },
+        ];
+      });
+    },
+    []
+  );
 
   const removeItem = useCallback(
     (productId: string) => {
@@ -268,19 +304,29 @@ function CartProviderInner({ children, user }: { children: ReactNode; user: User
     }
   }, [user, ensureRemoteCartId]);
 
-  const setBuyNowIntent = useCallback((productId: string, quantity: number) => {
-    const intent: BuyNowIntent = {
-      productId,
-      quantity: Math.max(1, Math.floor(quantity)),
-      createdAt: Date.now(),
-    };
-    setBuyNowIntentState(intent);
-    try {
-      localStorage.setItem(BUY_NOW_STORAGE_KEY, JSON.stringify(intent));
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
+  const setBuyNowIntent = useCallback(
+    (
+      productId: string,
+      quantity: number,
+      options?: { purchaseMode?: 'buy' | 'rent'; rentalDays?: number }
+    ) => {
+      const purchaseMode = options?.purchaseMode === 'rent' ? 'rent' : 'buy';
+      const intent: BuyNowIntent = {
+        productId,
+        quantity: Math.max(1, Math.floor(quantity)),
+        purchaseMode,
+        rentalDays: purchaseMode === 'rent' ? clampRentalDays(options?.rentalDays ?? 1) : undefined,
+        createdAt: Date.now(),
+      };
+      setBuyNowIntentState(intent);
+      try {
+        localStorage.setItem(BUY_NOW_STORAGE_KEY, JSON.stringify(intent));
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    []
+  );
 
   const clearBuyNowIntent = useCallback(() => {
     setBuyNowIntentState(null);

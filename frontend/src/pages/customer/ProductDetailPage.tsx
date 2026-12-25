@@ -4,6 +4,15 @@ import { ArrowLeft, MapPin, ShieldCheck, ShoppingBag, Store, Truck } from 'lucid
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { MarketplaceProduct } from '../../types';
 import { availabilityBadge, formatINR } from '../../lib/format';
+import {
+  calculateRentalQuote,
+  MAX_RENTAL_DAYS,
+  MIN_RENTAL_DAYS,
+  RENTAL_DEPRECIATION_RATE,
+  RENTAL_PROFIT_RATE,
+  RENTAL_RISK_RATE,
+  RENTAL_X_FACTOR,
+} from '../../lib/rental';
 import { useCart } from '../../contexts/CartContext';
 import { getDemoProducts } from '../../lib/demoData';
 import { FALLBACK_JEWELLERY_SVG, onJewelleryImageError } from '../../lib/imageFallbacks';
@@ -28,6 +37,8 @@ function ProductDetailContent({ slug }: { slug?: string }) {
   const [liveImages, setLiveImages] = useState<ProductImageRow[]>([]);
   const [selectedImage, setSelectedImage] = useState('');
   const [qty, setQty] = useState(1);
+  const [purchaseMode, setPurchaseMode] = useState<'buy' | 'rent'>('buy');
+  const [rentalDays, setRentalDays] = useState(1);
   const [added, setAdded] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [loading, setLoading] = useState(Boolean(isSupabaseConfigured && slug));
@@ -99,15 +110,27 @@ function ProductDetailContent({ slug }: { slug?: string }) {
         setLiveProduct(mapped);
         setSelectedImage(mapped.primary_image);
 
-        const { data: imgs } = await supabase
-          .from('product_images')
-          .select('id, image_url, is_primary')
-          .eq('product_id', row.id)
-          .order('is_primary', { ascending: false })
-          .order('sort_order', { ascending: true });
+        const [{ data: imgs }, rentalCheck] = await Promise.all([
+          supabase
+            .from('product_images')
+            .select('id, image_url, is_primary')
+            .eq('product_id', row.id)
+            .order('is_primary', { ascending: false })
+            .order('sort_order', { ascending: true }),
+          supabase
+            .from('products')
+            .select('rental_enabled')
+            .eq('id', row.id)
+            .maybeSingle(),
+        ]);
 
         if (!cancelled) {
           setLiveImages((imgs as ProductImageRow[]) ?? []);
+          if (!rentalCheck.error && rentalCheck.data && 'rental_enabled' in rentalCheck.data) {
+            setLiveProduct((prev) =>
+              prev ? { ...prev, rental_enabled: Boolean((rentalCheck.data as any).rental_enabled) } : prev
+            );
+          }
         }
       }
       if (!cancelled) setLoading(false);
@@ -198,6 +221,11 @@ function ProductDetailContent({ slug }: { slug?: string }) {
     }, 2200);
   };
 
+  const canRent = Boolean(product.rental_enabled);
+  const activeMode: 'buy' | 'rent' = canRent && purchaseMode === 'rent' ? 'rent' : 'buy';
+  const rentalQuote = calculateRentalQuote(Number(product.price), rentalDays);
+  const activeUnitPrice = activeMode === 'rent' ? rentalQuote.total : Number(product.price);
+
   const handleAdd = () => {
     const remaining = Math.max(0, product.quantity - existingCartQty);
     if (remaining <= 0) {
@@ -205,16 +233,27 @@ function ProductDetailContent({ slug }: { slug?: string }) {
       return;
     }
     const addedCount = Math.min(qty, remaining);
-    addItem(product, addedCount);
+    addItem(product, addedCount, {
+      purchaseMode: activeMode,
+      rentalDays: activeMode === 'rent' ? rentalDays : undefined,
+    });
     if (addedCount < qty) {
       showFeedback(`Added ${addedCount}. Stock limit (${product.quantity}) reached.`, true);
     } else {
-      showFeedback(`Added ${addedCount} to bag.`, true);
+      showFeedback(
+        activeMode === 'rent'
+          ? `Added ${addedCount} rental (${rentalDays}d) to bag.`
+          : `Added ${addedCount} to bag.`,
+        true
+      );
     }
   };
 
   const handleBuyNow = () => {
-    setBuyNowIntent(product.id, qty);
+    setBuyNowIntent(product.id, qty, {
+      purchaseMode: activeMode,
+      rentalDays: activeMode === 'rent' ? rentalDays : undefined,
+    });
     navigate('/checkout?mode=buy_now');
   };
 
@@ -329,37 +368,107 @@ function ProductDetailContent({ slug }: { slug?: string }) {
               aria-label="Purchase options"
             >
               <div className="mx-auto max-w-6xl space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-xs font-medium text-neutral-600 sm:text-sm">Qty</span>
-                    <div className="inline-flex items-center rounded-full border border-neutral-200 bg-white">
+                {canRent && (
+                  <div className="space-y-1.5">
+                    <div className="inline-flex rounded-full border border-[#B38738]/30 bg-[#FAF8F5] p-0.5 text-xs font-medium">
                       <button
                         type="button"
-                        aria-label="Decrease quantity"
-                        disabled={qty <= 1}
-                        onClick={() => setQty((q) => Math.max(1, q - 1))}
-                        className="px-3 py-1 text-sm font-medium text-[#252525] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631] rounded-l-full"
+                        onClick={() => setPurchaseMode('buy')}
+                        className={`rounded-full px-3 py-1 transition ${
+                          activeMode === 'buy'
+                            ? 'bg-[#722631] text-white'
+                            : 'text-[#252525] hover:text-[#722631]'
+                        }`}
                       >
-                        −
+                        Buy ({formatINR(Number(product.price))})
                       </button>
-                      <span className="min-w-7 px-2 text-center text-sm font-medium" aria-live="polite">
-                        {qty}
-                      </span>
                       <button
                         type="button"
-                        aria-label="Increase quantity"
-                        disabled={qty >= product.quantity}
-                        onClick={() => setQty((q) => Math.min(product.quantity, q + 1))}
-                        className="px-3 py-1 text-sm font-medium text-[#252525] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631] rounded-r-full"
+                        onClick={() => setPurchaseMode('rent')}
+                        className={`rounded-full px-3 py-1 transition ${
+                          activeMode === 'rent'
+                            ? 'bg-[#722631] text-white'
+                            : 'text-[#252525] hover:text-[#722631]'
+                        }`}
                       >
-                        +
+                        Rent ({formatINR(rentalQuote.dailyRate)}/day)
                       </button>
                     </div>
+                    {activeMode === 'rent' && (
+                      <p className="text-[11px] text-neutral-500">
+                        Rental rate: {rentalDays}d × {(RENTAL_X_FACTOR * 100).toFixed(0)}% ×{' '}
+                        {formatINR(Number(product.price))} (margin {(RENTAL_PROFIT_RATE * 100).toFixed(0)}% +
+                        depreciation {(RENTAL_DEPRECIATION_RATE * 100).toFixed(0)}% + risk{' '}
+                        {(RENTAL_RISK_RATE * 100).toFixed(0)}%)
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-medium text-neutral-600 sm:text-sm">Qty</span>
+                      <div className="inline-flex items-center rounded-full border border-neutral-200 bg-white">
+                        <button
+                          type="button"
+                          aria-label="Decrease quantity"
+                          disabled={qty <= 1}
+                          onClick={() => setQty((q) => Math.max(1, q - 1))}
+                          className="rounded-l-full px-3 py-1 text-sm font-medium text-[#252525] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631]"
+                        >
+                          −
+                        </button>
+                        <span className="min-w-7 px-2 text-center text-sm font-medium" aria-live="polite">
+                          {qty}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Increase quantity"
+                          disabled={qty >= product.quantity}
+                          onClick={() => setQty((q) => Math.min(product.quantity, q + 1))}
+                          className="rounded-r-full px-3 py-1 text-sm font-medium text-[#252525] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631]"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    {activeMode === 'rent' && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-medium text-neutral-600 sm:text-sm">Days</span>
+                        <div className="inline-flex items-center rounded-full border border-neutral-200 bg-white">
+                          <button
+                            type="button"
+                            aria-label="Decrease rental days"
+                            disabled={rentalDays <= MIN_RENTAL_DAYS}
+                            onClick={() => setRentalDays((d) => Math.max(MIN_RENTAL_DAYS, d - 1))}
+                            className="rounded-l-full px-3 py-1 text-sm font-medium text-[#252525] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631]"
+                          >
+                            −
+                          </button>
+                          <span className="min-w-7 px-2 text-center text-sm font-medium" aria-live="polite">
+                            {rentalDays}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Increase rental days"
+                            disabled={rentalDays >= MAX_RENTAL_DAYS}
+                            onClick={() => setRentalDays((d) => Math.min(MAX_RENTAL_DAYS, d + 1))}
+                            className="rounded-r-full px-3 py-1 text-sm font-medium text-[#252525] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631]"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <div className="text-right">
-                    <span className="text-[11px] text-neutral-500">Total </span>
+                    <span className="text-[11px] text-neutral-500">
+                      {activeMode === 'rent' ? `Rent (${rentalDays}d) ` : 'Total '}
+                    </span>
                     <span className="text-base font-bold text-[#722631]">
-                      {formatINR(Number(product.price) * qty)}
+                      {formatINR(activeUnitPrice * qty)}
                     </span>
                   </div>
                 </div>
@@ -371,14 +480,16 @@ function ProductDetailContent({ slug }: { slug?: string }) {
                     className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full border border-[#722631] bg-white py-2.5 text-xs font-medium text-[#722631] transition active:scale-95 hover:bg-[#722631]/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631] focus-visible:ring-offset-2 sm:py-3 sm:text-sm"
                   >
                     <ShoppingBag className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{added ? 'Added!' : 'Add to Cart'}</span>
+                    <span className="truncate">
+                      {added ? 'Added!' : activeMode === 'rent' ? 'Add Rental' : 'Add to Cart'}
+                    </span>
                   </button>
                   <button
                     type="button"
                     onClick={handleBuyNow}
                     className="min-w-0 rounded-full bg-[#722631] py-2.5 text-xs font-medium text-white transition active:scale-95 hover:bg-[#581C25] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631] focus-visible:ring-offset-2 sm:py-3 sm:text-sm"
                   >
-                    Buy Now
+                    {activeMode === 'rent' ? 'Rent Now' : 'Buy Now'}
                   </button>
                 </div>
 
