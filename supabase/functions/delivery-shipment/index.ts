@@ -20,7 +20,7 @@ Deno.serve(async (req) => {
       .from('shipments')
       .select(`
         *,
-        orders!inner ( id, order_number, customer_id, shipping_address, customer_locality, customer_city, customer_pincode, customer_latitude, customer_longitude )
+        orders!inner ( id, order_number, order_status, customer_id, shipping_address, customer_locality, customer_city, customer_pincode, customer_latitude, customer_longitude )
       `)
       .eq('id', shipmentId)
       .single();
@@ -73,6 +73,21 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'create') {
+      const allowedOrderStatuses = new Set(['confirmed', 'processing', 'partially_shipped']);
+      if (!allowedOrderStatuses.has(shipment.orders.order_status)) {
+        return errorResponse('Cannot create shipment before order payment is confirmed', 409, 'ORDER_NOT_CONFIRMED');
+      }
+      const { data: capturedPayment } = await admin
+        .from('payments')
+        .select('id, status')
+        .eq('order_id', shipment.order_id)
+        .eq('status', 'captured')
+        .maybeSingle();
+
+      if (!capturedPayment) {
+        return errorResponse('Cannot create shipment without a captured payment', 409, 'PAYMENT_NOT_CAPTURED');
+      }
+
       const { data: privateContact } = await admin
         .from('jeweller_private_contacts')
         .select('phone, full_address')

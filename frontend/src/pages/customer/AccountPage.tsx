@@ -6,7 +6,7 @@ import { buildOAuthCallbackUrl, sanitizeRedirectPath } from '../../lib/authRedir
 import { GoogleAuthButton } from '../../components/GoogleAuthButton';
 
 export function AccountPage() {
-  const { user, profile, signOut } = useAuth();
+  const { user, profile, profileStatus, profileError, loading: authLoading, refreshProfile, signOut } = useAuth();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -15,17 +15,20 @@ export function AccountPage() {
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
   const redirect = sanitizeRedirectPath(searchParams.get('redirect'), '/');
 
   const handleGoogleSignIn = async () => {
+    if (oauthLoading) return;
     setError('');
     if (!isSupabaseConfigured) {
       setError('Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in frontend/.env to enable Google Sign-In.');
       return;
     }
+    setOauthLoading(true);
     const { error: err } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
@@ -33,7 +36,10 @@ export function AccountPage() {
         queryParams: { prompt: 'select_account' },
       },
     });
-    if (err) setError(err.message);
+    if (err) {
+      setError(err.message);
+      setOauthLoading(false);
+    }
   };
 
   const handleAuth = async (e: FormEvent) => {
@@ -62,6 +68,14 @@ export function AccountPage() {
     }
   };
 
+  if (authLoading) {
+    return (
+      <main className="flex min-h-[50vh] items-center justify-center px-4 text-sm text-neutral-500">
+        Checking your account session...
+      </main>
+    );
+  }
+
   if (user) {
     return (
       <main className="mx-auto max-w-xl px-4 py-12 sm:px-6">
@@ -70,8 +84,27 @@ export function AccountPage() {
           <div className="mt-4 space-y-2 text-sm text-neutral-700">
             <p><span className="font-medium">Name:</span> {profile?.full_name || 'Customer'}</p>
             <p><span className="font-medium">Email:</span> {user.email}</p>
-            <p><span className="font-medium">Role:</span> {profile?.role ?? 'CUSTOMER'}</p>
+            <p>
+              <span className="font-medium">Role:</span>{' '}
+              {profile?.role ?? (profileStatus === 'error' ? 'Unavailable' : 'Profile pending')}
+            </p>
           </div>
+          {(profileStatus === 'missing' || profileStatus === 'error') && (
+            <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
+              <p>
+                {profileStatus === 'error'
+                  ? `Could not load your profile: ${profileError || 'Unknown error'}`
+                  : 'Your account profile has not been provisioned yet.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => void refreshProfile()}
+                className="mt-2 font-medium text-[#722631] underline"
+              >
+                Retry loading profile
+              </button>
+            </div>
+          )}
           <div className="mt-6 flex gap-3">
             <button
               type="button"
@@ -148,7 +181,11 @@ export function AccountPage() {
           <div className="h-px flex-1 bg-neutral-200" />
         </div>
 
-        <GoogleAuthButton onClick={handleGoogleSignIn} />
+        <GoogleAuthButton
+          onClick={handleGoogleSignIn}
+          disabled={oauthLoading}
+          label={oauthLoading ? 'Redirecting to Google...' : 'Continue with Google'}
+        />
 
         <button
           type="button"

@@ -1,4 +1,13 @@
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
+import {
+  BrowserRouter,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigationType,
+} from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { LocationProvider } from './contexts/LocationContext';
 import { CartProvider } from './contexts/CartContext';
@@ -16,28 +25,145 @@ import { CartPage } from './pages/customer/CartPage';
 import { CheckoutPage } from './pages/customer/CheckoutPage';
 import { AccountPage } from './pages/customer/AccountPage';
 import { OrdersPage } from './pages/customer/OrdersPage';
-
-import { JewellerAuthPage } from './pages/jeweller/JewellerAuthPage';
-import { JewellerDashboardPage } from './pages/jeweller/JewellerDashboardPage';
-import { JewellerProductsPage } from './pages/jeweller/JewellerProductsPage';
-import { JewellerAddProductPage } from './pages/jeweller/JewellerAddProductPage';
-import { JewellerInventoryPage } from './pages/jeweller/JewellerInventoryPage';
-import { JewellerProfilePage } from './pages/jeweller/JewellerProfilePage';
-
-import { AdminLoginPage } from './pages/admin/AdminLoginPage';
-import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
-import { AdminJewellersPage } from './pages/admin/AdminJewellersPage';
-import { AdminProductsPage } from './pages/admin/AdminProductsPage';
-import { AdminCategoriesPage } from './pages/admin/AdminCategoriesPage';
-import { AdminOrdersPage } from './pages/admin/AdminOrdersPage';
-import { AdminActivityPage } from './pages/admin/AdminActivityPage';
 import { AuthCallbackPage } from './pages/auth/AuthCallbackPage';
 
+const JewellerAuthPage = lazy(() =>
+  import('./pages/jeweller/JewellerAuthPage').then((m) => ({ default: m.JewellerAuthPage }))
+);
+const JewellerDashboardPage = lazy(() =>
+  import('./pages/jeweller/JewellerDashboardPage').then((m) => ({ default: m.JewellerDashboardPage }))
+);
+const JewellerProductsPage = lazy(() =>
+  import('./pages/jeweller/JewellerProductsPage').then((m) => ({ default: m.JewellerProductsPage }))
+);
+const JewellerAddProductPage = lazy(() =>
+  import('./pages/jeweller/JewellerAddProductPage').then((m) => ({ default: m.JewellerAddProductPage }))
+);
+const JewellerInventoryPage = lazy(() =>
+  import('./pages/jeweller/JewellerInventoryPage').then((m) => ({ default: m.JewellerInventoryPage }))
+);
+const JewellerProfilePage = lazy(() =>
+  import('./pages/jeweller/JewellerProfilePage').then((m) => ({ default: m.JewellerProfilePage }))
+);
+
+const AdminLoginPage = lazy(() =>
+  import('./pages/admin/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage }))
+);
+const AdminDashboardPage = lazy(() =>
+  import('./pages/admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+);
+const AdminJewellersPage = lazy(() =>
+  import('./pages/admin/AdminJewellersPage').then((m) => ({ default: m.AdminJewellersPage }))
+);
+const AdminProductsPage = lazy(() =>
+  import('./pages/admin/AdminProductsPage').then((m) => ({ default: m.AdminProductsPage }))
+);
+const AdminCategoriesPage = lazy(() =>
+  import('./pages/admin/AdminCategoriesPage').then((m) => ({ default: m.AdminCategoriesPage }))
+);
+const AdminOrdersPage = lazy(() =>
+  import('./pages/admin/AdminOrdersPage').then((m) => ({ default: m.AdminOrdersPage }))
+);
+const AdminActivityPage = lazy(() =>
+  import('./pages/admin/AdminActivityPage').then((m) => ({ default: m.AdminActivityPage }))
+);
+
+const SCROLL_STORE_KEY = 'aurivon_scroll_positions_v1';
+
+function readScrollStore(): Record<string, number> {
+  try {
+    const raw = sessionStorage.getItem(SCROLL_STORE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeScrollPos(key: string, y: number) {
+  try {
+    const store = readScrollStore();
+    store[key] = y;
+    const keys = Object.keys(store);
+    if (keys.length > 40) {
+      delete store[keys[0]];
+    }
+    sessionStorage.setItem(SCROLL_STORE_KEY, JSON.stringify(store));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function CustomerLayout() {
+  const location = useLocation();
+  const navType = useNavigationType();
+  const prevPathRef = useRef(location.pathname);
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  // Track scroll position for the active history entry
+  useEffect(() => {
+    const key = location.key || 'default';
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        writeScrollPos(key, window.scrollY);
+        ticking = false;
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      writeScrollPos(key, window.scrollY);
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, [location.key]);
+
+  useLayoutEffect(() => {
+    const prevPath = prevPathRef.current;
+    prevPathRef.current = location.pathname;
+    const pathChanged = prevPath !== location.pathname;
+
+    if (navType === 'POP') {
+      const savedY = readScrollStore()[location.key || 'default'];
+      if (typeof savedY === 'number' && savedY > 0) {
+        window.scrollTo({ top: savedY, left: 0, behavior: 'auto' });
+        // Re-apply briefly in case async catalogue data expands document height
+        const t1 = window.setTimeout(() => {
+          if (Math.abs(window.scrollY - savedY) > 24) {
+            window.scrollTo({ top: savedY, left: 0, behavior: 'auto' });
+          }
+        }, 120);
+        const t2 = window.setTimeout(() => {
+          if (Math.abs(window.scrollY - savedY) > 24) {
+            window.scrollTo({ top: savedY, left: 0, behavior: 'auto' });
+          }
+        }, 350);
+        return () => {
+          window.clearTimeout(t1);
+          window.clearTimeout(t2);
+        };
+      }
+      return;
+    }
+
+    // For PUSH or REPLACE to a new pathname (e.g. /products/:slug, /checkout), reset to top before paint
+    if (pathChanged) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      const mainEl = contentRef.current?.querySelector('main');
+      if (mainEl instanceof HTMLElement) {
+        if (!mainEl.hasAttribute('tabindex')) {
+          mainEl.setAttribute('tabindex', '-1');
+        }
+        mainEl.classList.add('outline-none');
+        mainEl.focus({ preventScroll: true });
+      }
+    }
+  }, [location.pathname, location.key, navType]);
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF8F5] pb-16 md:pb-0">
+    <div className="pb-mobile-nav flex min-h-screen flex-col bg-[#FAF8F5] md:pb-0">
       <CustomerHeader />
-      <div className="flex-1">
+      <div ref={contentRef} className="flex-1">
         <Outlet />
       </div>
       <Footer />
@@ -53,7 +179,14 @@ export function App() {
       <AuthProvider>
         <LocationProvider>
           <CartProvider>
-            <Routes>
+            <Suspense
+              fallback={
+                <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] text-sm text-neutral-500">
+                  Loading...
+                </div>
+              }
+            >
+              <Routes>
               {/* OAuth PKCE Callback */}
               <Route path="/auth/callback" element={<AuthCallbackPage />} />
 
@@ -174,7 +307,8 @@ export function App() {
               />
 
               <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+              </Routes>
+            </Suspense>
           </CartProvider>
         </LocationProvider>
       </AuthProvider>

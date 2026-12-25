@@ -24,7 +24,7 @@ Deno.serve(async (req) => {
 
     const { data: order } = await admin
       .from('orders')
-      .select('id, customer_id, order_status')
+      .select('id, customer_id, order_status, total_amount')
       .eq('id', orderId)
       .single();
 
@@ -32,12 +32,30 @@ Deno.serve(async (req) => {
       return errorResponse('Order not found', 404);
     }
 
-    const expectedSig = await hmacSha256Hex(rzpKeySecret, `${razorpay_order_id}|${razorpay_payment_id}`);
+    const { data: payment } = await admin
+      .from('payments')
+      .select('id, razorpay_order_id, amount_paise, amount, currency, status')
+      .eq('order_id', orderId)
+      .single();
+
+    if (!payment || !payment.razorpay_order_id) {
+      return errorResponse('Payment record not found', 404);
+    }
+
+    // Always bind signature verification to the stored Razorpay order ID
+    const storedRzpOrderId = payment.razorpay_order_id;
+    if (razorpay_order_id !== storedRzpOrderId) {
+      return errorResponse('Mismatched Razorpay order ID', 400, 'ORDER_MISMATCH');
+    }
+
+    const expectedSig = await hmacSha256Hex(rzpKeySecret, `${storedRzpOrderId}|${razorpay_payment_id}`);
     if (expectedSig !== razorpay_signature) {
-      await admin
-        .from('payments')
-        .update({ status: 'failed', failure_reason: 'Invalid Razorpay signature' })
-        .eq('order_id', orderId);
+      if (payment.status === 'pending' || payment.status === 'authorized') {
+        await admin
+          .from('payments')
+          .update({ status: 'failed', failure_reason: 'Invalid Razorpay signature' })
+          .eq('id', payment.id);
+      }
       return errorResponse('Payment signature verification failed', 400, 'INVALID_SIGNATURE');
     }
 
@@ -50,90 +68,74 @@ Deno.serve(async (req) => {
       return errorResponse('Unable to verify payment with Razorpay', 502);
     }
 
-    if (rzpPayment.order_id !== razorpay_order_id) {
-      return errorResponse('Mismatched Razorpay order ID', 400);
+    const expectedAmountPaise = payment.amount_paise ?? Math.round(Number(payment.amount ?? order.total_amount) * 100);
+    if (
+      rzpPayment.order_id !== storedRzpOrderId ||
+      rzpPayment.currency !== (payment.currency ?? 'INR') ||
+      Number(rzpPayment.amount) !== expectedAmountPaise
+    ) {
+      return errorResponse('Payment amount, currency, or order mismatch', 400, 'PAYMENT_MISMATCH');
     }
 
-    const status = rzpPayment.status === 'captured' ? 'captured' : rzpPayment.status === 'authorized' ? 'authorized' : 'failed';
-    if (status === 'failed') {
-      await admin
-        .from('payments')
-        .update({
-          razorpay_payment_id,
-          razorpay_signature,
-          status: 'failed',
-          failure_reason: rzpPayment.error_description ?? 'Payment failed',
-        })
-        .eq('order_id', orderId);
-      return errorResponse('Payment was not authorized or captured', 400);
-    }
-
-    if (order.order_status !== 'pending_payment') {
-      return jsonResponse({ verified: true, status, orderStatus: order.order_status });
-    }
-
-    const { data: orderItems } = await admin
-      .from('order_items')
-      .select('product_id, seller_id, quantity')
-      .eq('order_id', orderId);
-
-    for (const item of orderItems ?? []) {
-      const { data: prod } = await admin
-        .from('products')
-        .select('id, quantity, low_stock_threshold, availability_status')
-        .eq('id', item.product_id)
-        .single();
-
-      if (!prod || prod.quantity < item.quantity) {
-        return errorResponse('Item sold out during checkout. Payment will be reviewed for refund.', 409, 'OUT_OF_STOCK');
+    if (rzpPayment.status === 'authorized') {
+      if (payment.status === 'pending') {
+        await admin
+          .from('payments')
+          .update({
+            razorpay_payment_id,
+            razorpay_signature,
+            status: 'authorized',
+          })
+          .eq('id', payment.id);
       }
-
-      const newQty = prod.quantity - item.quantity;
-      const newStatus =
-        newQty === 0
-          ? 'out_of_stock'
-          : newQty <= prod.low_stock_threshold
-          ? 'low_stock'
-          : prod.availability_status;
-
-      await admin
-        .from('products')
-        .update({ quantity: newQty, availability_status: newStatus })
-        .eq('id', prod.id)
-        .gte('quantity', item.quantity);
-
-      await admin.from('inventory_movements').insert({
-        product_id: prod.id,
-        seller_id: item.seller_id,
-        change_amount: -item.quantity,
-        previous_quantity: prod.quantity,
-        new_quantity: newQty,
-        movement_type: 'sale',
-        note: `Order ${orderId}`,
-        created_by: auth.user.id,
+      return jsonResponse({
+        verified: false,
+        status: 'authorized',
+        orderStatus: order.order_status,
       });
     }
 
-    await admin
-      .from('payments')
-      .update({
-        razorpay_payment_id,
-        razorpay_signature,
-        status,
-      })
-      .eq('order_id', orderId);
-
-    await admin
-      .from('orders')
-      .update({ order_status: 'confirmed' })
-      .eq('id', orderId);
-
-    const { data: cart } = await admin.from('carts').select('id').eq('user_id', auth.user.id).maybeSingle();
-    if (cart) {
-      await admin.from('cart_items').delete().eq('cart_id', cart.id);
+    if (rzpPayment.status !== 'captured') {
+      if (payment.status === 'pending' || payment.status === 'authorized') {
+        await admin
+          .from('payments')
+          .update({
+            razorpay_payment_id,
+            razorpay_signature,
+            status: 'failed',
+            failure_reason: rzpPayment.error_description ?? 'Payment was not captured',
+          })
+          .eq('id', payment.id);
+      }
+      return errorResponse('Payment was not captured', 400);
     }
 
-    return jsonResponse({ verified: true, status, orderStatus: 'confirmed' });
+    const { data: result, error: rpcErr } = await admin.rpc('finalize_captured_payment', {
+      p_order_id: orderId,
+      p_razorpay_order_id: storedRzpOrderId,
+      p_razorpay_payment_id: razorpay_payment_id,
+      p_razorpay_signature: razorpay_signature,
+      p_event_id: `callback:${razorpay_payment_id}`,
+      p_actor_id: auth.user.id,
+    });
+
+    if (rpcErr || !result) {
+      return errorResponse(rpcErr?.message ?? 'Failed to finalize captured payment', 500);
+    }
+
+    if (result.reconciliation_required) {
+      return errorResponse(
+        'Item sold out after payment capture. Your payment is recorded for immediate refund review.',
+        409,
+        'RECONCILIATION_REQUIRED'
+      );
+    }
+
+    return jsonResponse({
+      verified: true,
+      status: 'captured',
+      orderStatus: result.order_status ?? 'confirmed',
+    });
   } catch (err) {
     return errorResponse(err instanceof Error ? err.message : 'Verification error', 500);
   }

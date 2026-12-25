@@ -9,6 +9,7 @@ export function OrdersPage() {
   const { user } = useAuth();
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(Boolean(user && isSupabaseConfigured));
+  const [loadError, setLoadError] = useState('');
 
   const [returnItem, setReturnItem] = useState<any | null>(null);
   const [claimCategory, setClaimCategory] = useState('change_of_mind');
@@ -19,7 +20,9 @@ export function OrdersPage() {
 
   const loadOrders = useCallback(async () => {
     if (!user || !isSupabaseConfigured) return;
-    const { data } = await supabase
+    setLoading(true);
+    setLoadError('');
+    const { data, error } = await supabase
       .from('orders')
       .select(`
         id, order_number, subtotal, delivery_total, total_amount, order_status, created_at,
@@ -31,7 +34,12 @@ export function OrdersPage() {
       .eq('customer_id', user.id)
       .order('created_at', { ascending: false });
 
-    setOrders(data ?? []);
+    if (error) {
+      setLoadError(error.message || 'Unable to load your orders right now.');
+      setOrders([]);
+    } else {
+      setOrders(data ?? []);
+    }
     setLoading(false);
   }, [user]);
 
@@ -92,6 +100,17 @@ export function OrdersPage() {
 
       {loading ? (
         <p className="mt-8 text-sm text-neutral-500">Loading orders...</p>
+      ) : loadError ? (
+        <div className="mt-8 rounded-2xl border border-red-200 bg-white p-6 text-center">
+          <p className="text-sm text-red-700">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => void loadOrders()}
+            className="mt-4 rounded-full bg-[#722631] px-5 py-2 text-xs font-medium text-white"
+          >
+            Retry
+          </button>
+        </div>
       ) : orders.length === 0 ? (
         <div className="mt-8 rounded-2xl border border-dashed border-neutral-300 bg-white p-10 text-center text-sm text-neutral-600">
           You have not placed any orders yet.

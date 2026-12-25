@@ -1,14 +1,20 @@
 interface GoogleAuthButtonProps {
   onClick: () => void;
   label?: string;
+  disabled?: boolean;
 }
 
-export function GoogleAuthButton({ onClick, label = 'Continue with Google' }: GoogleAuthButtonProps) {
+export function GoogleAuthButton({
+  onClick,
+  label = 'Continue with Google',
+  disabled = false,
+}: GoogleAuthButtonProps) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center justify-center gap-2.5 rounded-full border border-neutral-300 bg-white py-2.5 text-sm font-medium text-[#252525] transition hover:bg-[#FAF8F5]"
+      disabled={disabled}
+      className="flex w-full items-center justify-center gap-2.5 rounded-full border border-neutral-300 bg-white py-2.5 text-sm font-medium text-[#252525] transition hover:bg-[#FAF8F5] disabled:cursor-not-allowed disabled:opacity-60"
     >
       <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
         <path

@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { MapPin } from 'lucide-react';
 import { MarketplaceProduct } from '../types';
 import { availabilityBadge, formatDistance, formatINR } from '../lib/format';
@@ -11,10 +11,16 @@ interface ProductCardProps {
 export function ProductCard({ product }: ProductCardProps) {
   const badge = availabilityBadge(product.availability_status, product.quantity);
   const dist = formatDistance(product.distance_km);
+  const location = useLocation();
+  const catalogueOrigin = `${location.pathname}${location.search}`;
 
   return (
     <div className="group flex flex-col overflow-hidden rounded-2xl border border-neutral-200/80 bg-white transition hover:border-[#B38738]/60 hover:shadow-sm">
-      <Link to={`/products/${product.slug}`} className="relative aspect-[4/5] w-full overflow-hidden bg-[#FAF8F5]">
+      <Link
+        to={`/products/${product.slug}`}
+        state={{ fromCatalogue: catalogueOrigin }}
+        className="relative aspect-[4/5] w-full overflow-hidden bg-[#FAF8F5]"
+      >
         <img
           src={product.primary_image || FALLBACK_JEWELLERY_SVG}
           alt={product.name}
@@ -32,6 +38,7 @@ export function ProductCard({ product }: ProductCardProps) {
       <div className="flex flex-1 flex-col p-3.5">
         <Link
           to={`/products/${product.slug}`}
+          state={{ fromCatalogue: catalogueOrigin }}
           className="line-clamp-2 text-sm font-medium text-[#252525] group-hover:text-[#722631]"
         >
           {product.name}

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { MapPin, ShieldCheck, ShoppingBag, Store, Truck } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, MapPin, ShieldCheck, ShoppingBag, Store, Truck } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { MarketplaceProduct } from '../../types';
 import { availabilityBadge, formatINR } from '../../lib/format';
@@ -16,15 +16,31 @@ interface ProductImageRow {
 
 export function ProductDetailPage() {
   const { slug } = useParams<{ slug: string }>();
+  return <ProductDetailContent key={slug ?? ''} slug={slug} />;
+}
+
+function ProductDetailContent({ slug }: { slug?: string }) {
   const navigate = useNavigate();
-  const { addItem } = useCart();
+  const location = useLocation();
+  const { items, addItem, setBuyNowIntent } = useCart();
 
   const [liveProduct, setLiveProduct] = useState<MarketplaceProduct | null>(null);
   const [liveImages, setLiveImages] = useState<ProductImageRow[]>([]);
   const [selectedImage, setSelectedImage] = useState('');
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState(false);
+  const [feedback, setFeedback] = useState('');
   const [loading, setLoading] = useState(Boolean(isSupabaseConfigured && slug));
+  const [loadError, setLoadError] = useState('');
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !slug) return;
@@ -32,7 +48,7 @@ export function ProductDetailPage() {
     let cancelled = false;
     (async () => {
       // Select ONLY public-safe shop columns — never phone, email, WhatsApp, or street address
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('products')
         .select(`
           id, seller_id, name, slug, description, category_id, subcategory, price, quantity,
@@ -46,6 +62,11 @@ export function ProductDetailPage() {
         .maybeSingle();
 
       if (cancelled) return;
+      if (error) {
+        setLoadError('Unable to load this piece right now. Please try again.');
+        setLoading(false);
+        return;
+      }
       if (data) {
         const row: any = data;
         const mapped: MarketplaceProduct = {
@@ -113,18 +134,45 @@ export function ProductDetailPage() {
   );
   const activeImage = selectedImage || product?.primary_image || '';
 
+  const fromCatalogue = (location.state as { fromCatalogue?: string } | null)?.fromCatalogue;
+  const backHref =
+    typeof fromCatalogue === 'string' && fromCatalogue.startsWith('/') && !fromCatalogue.startsWith('//')
+      ? fromCatalogue
+      : '/products';
+  const backLabel = backHref !== '/products' ? 'Back to results' : 'All Jewellery';
+
   if (loading) {
-    return <div className="py-20 text-center text-sm text-neutral-500">Loading product...</div>;
+    return (
+      <main className="mx-auto max-w-6xl px-4 py-20 text-center text-sm text-neutral-500">
+        Loading product...
+      </main>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <main className="mx-auto max-w-md px-4 py-20 text-center">
+        <h1 className="font-display text-2xl font-semibold text-[#252525]">Unable to Load Product</h1>
+        <p className="mt-2 text-sm text-neutral-600">{loadError}</p>
+        <Link
+          to={backHref}
+          className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-[#722631] hover:underline"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          {backLabel}
+        </Link>
+      </main>
+    );
   }
 
   if (!product) {
     return (
-      <div className="mx-auto max-w-md px-4 py-20 text-center">
+      <main className="mx-auto max-w-md px-4 py-20 text-center">
         <h1 className="font-display text-2xl font-semibold">Product Not Found</h1>
         <Link to="/products" className="mt-4 inline-block text-sm font-medium text-[#722631] hover:underline">
           Browse Jewellery
         </Link>
-      </div>
+      </main>
     );
   }
 
@@ -136,19 +184,52 @@ export function ProductDetailPage() {
   const gallery =
     images.length > 0 ? images : [{ id: 'primary', image_url: product.primary_image, is_primary: true }];
 
+  const existingCartQty = items.find((i) => i.productId === product.id)?.quantity ?? 0;
+
+  const showFeedback = (msg: string, isAdded: boolean) => {
+    setAdded(isAdded);
+    setFeedback(msg);
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+    }
+    timerRef.current = window.setTimeout(() => {
+      setAdded(false);
+      setFeedback('');
+    }, 2200);
+  };
+
   const handleAdd = () => {
-    addItem(product, qty);
-    setAdded(true);
-    window.setTimeout(() => setAdded(false), 1800);
+    const remaining = Math.max(0, product.quantity - existingCartQty);
+    if (remaining <= 0) {
+      showFeedback(`Stock limit reached (${product.quantity} max in bag).`, false);
+      return;
+    }
+    const addedCount = Math.min(qty, remaining);
+    addItem(product, addedCount);
+    if (addedCount < qty) {
+      showFeedback(`Added ${addedCount}. Stock limit (${product.quantity}) reached.`, true);
+    } else {
+      showFeedback(`Added ${addedCount} to bag.`, true);
+    }
   };
 
   const handleBuyNow = () => {
-    addItem(product, qty);
-    navigate('/checkout');
+    setBuyNowIntent(product.id, qty);
+    navigate('/checkout?mode=buy_now');
   };
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <main className={`mx-auto max-w-6xl px-4 py-6 sm:px-6 ${canBuy ? 'pb-36 md:pb-8' : 'pb-10'}`}>
+      <div className="mb-4">
+        <Link
+          to={backHref}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#722631] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631] focus-visible:ring-offset-2 rounded"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          {backLabel}
+        </Link>
+      </div>
+
       <div className="grid gap-8 lg:grid-cols-12">
         {/* Image Gallery */}
         <div className="lg:col-span-7">
@@ -162,12 +243,14 @@ export function ProductDetailPage() {
           </div>
           {gallery.length > 1 && (
             <div className="mt-3 flex gap-3 overflow-x-auto pb-1">
-              {gallery.map((img) => (
+              {gallery.map((img, idx) => (
                 <button
                   key={img.id}
                   type="button"
+                  aria-label={`View photo ${idx + 1} of ${product.name}`}
+                  aria-pressed={activeImage === img.image_url}
                   onClick={() => setSelectedImage(img.image_url)}
-                  className={`h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 ${
+                  className={`h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631] focus-visible:ring-offset-2 ${
                     activeImage === img.image_url ? 'border-[#722631]' : 'border-transparent'
                   }`}
                 >
@@ -192,7 +275,7 @@ export function ProductDetailPage() {
             {product.name}
           </h1>
 
-          <div className="mt-3 flex items-center gap-3">
+          <div className="mt-3 flex flex-wrap items-center gap-3">
             <span className="text-2xl font-bold text-[#722631]">{formatINR(Number(product.price))}</span>
             <span className={`rounded-full border px-3 py-0.5 text-xs font-medium ${badge.cls}`}>
               {badge.label} {canBuy ? `(${product.quantity} left)` : ''}
@@ -220,17 +303,17 @@ export function ProductDetailPage() {
           </Link>
 
           {/* Fulfilment Options */}
-          <div className="mt-5 space-y-2 rounded-2xl bg-white p-4 text-sm text-neutral-700 border border-neutral-200/80">
-            {product.delivery_enabled && (
-              <div className="flex items-center gap-2.5">
-                <Truck className="h-4 w-4 text-[#B38738]" />
-                <span>Local courier delivery available (live quote shown at checkout)</span>
-              </div>
-            )}
+          <div className="mt-5 space-y-2 rounded-2xl border border-neutral-200/80 bg-white p-4 text-sm text-neutral-700">
             {product.collection_enabled && (
               <div className="flex items-center gap-2.5">
                 <Store className="h-4 w-4 text-[#722631]" />
                 <span>Shop collection option available at checkout</span>
+              </div>
+            )}
+            {product.delivery_enabled && (
+              <div className="flex items-center gap-2.5">
+                <Truck className="h-4 w-4 text-[#B38738]" />
+                <span>Local delivery option checked at checkout</span>
               </div>
             )}
             <div className="flex items-center gap-2.5 text-xs text-neutral-500">
@@ -239,52 +322,82 @@ export function ProductDetailPage() {
             </div>
           </div>
 
-          {/* Quantity & Actions */}
-          {canBuy && (
-            <div className="mt-6 space-y-3">
-              <div className="flex items-center gap-3">
-                <span className="text-sm font-medium text-neutral-600">Quantity</span>
-                <div className="inline-flex items-center rounded-full border border-neutral-200 bg-white">
+          {/* Single Responsive Purchase Bar: fixed above mobile tabs <768px, normal flow >=768px */}
+          {canBuy ? (
+            <div
+              className="bottom-above-mobile-nav fixed inset-x-0 z-40 border-t border-[#B38738]/20 bg-white/95 px-3 py-2.5 backdrop-blur md:static md:inset-auto md:z-auto md:mt-6 md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none"
+              aria-label="Purchase options"
+            >
+              <div className="mx-auto max-w-6xl space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-xs font-medium text-neutral-600 sm:text-sm">Qty</span>
+                    <div className="inline-flex items-center rounded-full border border-neutral-200 bg-white">
+                      <button
+                        type="button"
+                        aria-label="Decrease quantity"
+                        disabled={qty <= 1}
+                        onClick={() => setQty((q) => Math.max(1, q - 1))}
+                        className="px-3 py-1 text-sm font-medium text-[#252525] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631] rounded-l-full"
+                      >
+                        −
+                      </button>
+                      <span className="min-w-7 px-2 text-center text-sm font-medium" aria-live="polite">
+                        {qty}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Increase quantity"
+                        disabled={qty >= product.quantity}
+                        onClick={() => setQty((q) => Math.min(product.quantity, q + 1))}
+                        className="px-3 py-1 text-sm font-medium text-[#252525] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631] rounded-r-full"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[11px] text-neutral-500">Total </span>
+                    <span className="text-base font-bold text-[#722631]">
+                      {formatINR(Number(product.price) * qty)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setQty((q) => Math.max(1, q - 1))}
-                    className="px-3.5 py-1.5 text-sm font-medium"
+                    onClick={handleAdd}
+                    className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full border border-[#722631] bg-white py-2.5 text-xs font-medium text-[#722631] transition active:scale-95 hover:bg-[#722631]/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631] focus-visible:ring-offset-2 sm:py-3 sm:text-sm"
                   >
-                    −
+                    <ShoppingBag className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{added ? 'Added!' : 'Add to Cart'}</span>
                   </button>
-                  <span className="px-3 text-sm font-medium">{qty}</span>
                   <button
                     type="button"
-                    onClick={() => setQty((q) => Math.min(product.quantity, q + 1))}
-                    className="px-3.5 py-1.5 text-sm font-medium"
+                    onClick={handleBuyNow}
+                    className="min-w-0 rounded-full bg-[#722631] py-2.5 text-xs font-medium text-white transition active:scale-95 hover:bg-[#581C25] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631] focus-visible:ring-offset-2 sm:py-3 sm:text-sm"
                   >
-                    +
+                    Buy Now
                   </button>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={handleAdd}
-                  className="inline-flex items-center justify-center gap-2 rounded-full border border-[#722631] bg-white py-3 text-sm font-medium text-[#722631] transition active:scale-95 hover:bg-[#722631]/5"
-                >
-                  <ShoppingBag className="h-4 w-4" />
-                  {added ? 'Added!' : 'Add to Cart'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleBuyNow}
-                  className="rounded-full bg-[#722631] py-3 text-sm font-medium text-white transition active:scale-95 hover:bg-[#581C25]"
-                >
-                  Buy Now
-                </button>
+                <p className="min-h-4 text-xs text-[#722631]" role="status" aria-live="polite">
+                  {feedback}
+                </p>
               </div>
+            </div>
+          ) : (
+            <div className="mt-6 rounded-2xl border border-neutral-200 bg-white p-4 text-sm text-neutral-600">
+              <p className="font-medium text-[#252525]">This piece is currently unavailable for purchase.</p>
+              <Link to="/products" className="mt-2 inline-block text-xs font-medium text-[#722631] hover:underline">
+                Explore available jewellery →
+              </Link>
             </div>
           )}
 
           {product.description && (
-            <div className="mt-8 border-t border-neutral-200 pt-5 pb-16 md:pb-0">
+            <div className="mt-8 border-t border-neutral-200 pt-5">
               <h2 className="text-sm font-semibold tracking-wider text-[#252525] uppercase">
                 About this piece
               </h2>
@@ -295,32 +408,6 @@ export function ProductDetailPage() {
           )}
         </div>
       </div>
-
-      {/* Sticky Mobile App Action Bar */}
-      {canBuy && (
-        <div className="pb-safe fixed inset-x-0 bottom-0 z-50 border-t border-[#B38738]/20 bg-white/95 px-4 py-2.5 backdrop-blur md:hidden">
-          <div className="flex items-center gap-2.5">
-            <div className="min-w-0 pr-1">
-              <p className="text-[11px] text-neutral-500">Price</p>
-              <p className="text-base font-bold text-[#722631]">{formatINR(Number(product.price) * qty)}</p>
-            </div>
-            <button
-              type="button"
-              onClick={handleAdd}
-              className="flex-1 rounded-full border border-[#722631] bg-white py-2.5 text-sm font-medium text-[#722631] active:scale-95"
-            >
-              {added ? 'Added!' : 'Add to Cart'}
-            </button>
-            <button
-              type="button"
-              onClick={handleBuyNow}
-              className="flex-1 rounded-full bg-[#722631] py-2.5 text-sm font-medium text-white active:scale-95"
-            >
-              Buy Now
-            </button>
-          </div>
-        </div>
-      )}
     </main>
   );
 }

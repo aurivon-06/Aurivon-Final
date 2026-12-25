@@ -1,0 +1,144 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ProductDetailPage } from '../pages/customer/ProductDetailPage';
+import { CartProvider, useCart } from '../contexts/CartContext';
+import { getDemoProducts } from '../lib/demoData';
+
+const mockUseAuth = vi.fn();
+
+vi.mock('../lib/supabaseClient', () => ({
+  isSupabaseConfigured: false,
+  supabase: {
+    auth: {
+      getSession: vi.fn().mockResolvedValue({ data: { session: null }, error: null }),
+      onAuthStateChange: vi.fn().mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } }),
+    },
+  },
+}));
+
+vi.mock('../contexts/AuthContext', () => ({
+  useAuth: () => mockUseAuth(),
+}));
+
+function CartProbe() {
+  const { items, buyNowIntent, addItem, setBuyNowIntent, clearBuyNowIntent } = useCart();
+  const demo = getDemoProducts();
+  return (
+    <div>
+      <div data-testid="cart-count">{items.reduce((s, i) => s + i.quantity, 0)}</div>
+      <div data-testid="cart-ids">{items.map((i) => `${i.productId}:${i.quantity}`).join(',')}</div>
+      <div data-testid="buy-now">{buyNowIntent ? `${buyNowIntent.productId}:${buyNowIntent.quantity}` : 'none'}</div>
+      <button type="button" onClick={() => addItem(demo[0], 1)}>
+        AddFirst
+      </button>
+      <button type="button" onClick={() => setBuyNowIntent(demo[1].id, 2)}>
+        SetBuyNow
+      </button>
+      <button type="button" onClick={() => clearBuyNowIntent()}>
+        ClearBuyNow
+      </button>
+    </div>
+  );
+}
+
+describe('Storefront Purchase Bar & Cart Isolation', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    mockUseAuth.mockReturnValue({
+      user: null,
+      profile: null,
+      profileStatus: 'idle',
+      profileError: null,
+      loading: false,
+      refreshProfile: vi.fn(),
+      signOut: vi.fn(),
+    });
+  });
+
+  it('renders exactly one Add to Cart and one Buy Now button and respects stock cap', () => {
+    const demo = getDemoProducts();
+    const first = demo[0];
+
+    render(
+      <CartProvider>
+        <MemoryRouter initialEntries={[`/products/${first.slug}`]}>
+          <Routes>
+            <Route path="/products/:slug" element={<ProductDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </CartProvider>
+    );
+
+    const addButtons = screen.getAllByRole('button', { name: /add to cart/i });
+    const buyButtons = screen.getAllByRole('button', { name: /buy now/i });
+    expect(addButtons).toHaveLength(1);
+    expect(buyButtons).toHaveLength(1);
+
+    const incBtn = screen.getByRole('button', { name: /increase quantity/i });
+    for (let i = 0; i < first.quantity + 2; i++) {
+      fireEvent.click(incBtn);
+    }
+    expect(incBtn).toBeDisabled();
+
+    // Add full stock to cart, then tap Add to Cart again: must explain stock limit, not show Added!
+    fireEvent.click(addButtons[0]);
+    expect(screen.getByRole('status')).toHaveTextContent(/added/i);
+
+    fireEvent.click(addButtons[0]);
+    expect(screen.getByRole('status')).toHaveTextContent(/stock limit reached/i);
+  });
+
+  it('isolates cart per user and keeps Buy Now intent separate from bag', () => {
+    const { rerender } = render(
+      <CartProvider>
+        <CartProbe />
+      </CartProvider>
+    );
+
+    // Guest adds item and sets Buy Now intent
+    fireEvent.click(screen.getByText('AddFirst'));
+    fireEvent.click(screen.getByText('SetBuyNow'));
+    expect(screen.getByTestId('cart-count')).toHaveTextContent('1');
+    expect(screen.getByTestId('buy-now')).not.toHaveTextContent('none');
+
+    // User A signs in: merges guest bag once
+    mockUseAuth.mockReturnValue({
+      user: { id: 'user-a', email: 'a@aurivon.in' },
+      profile: { id: 'user-a', role: 'CUSTOMER', full_name: 'A' },
+      profileStatus: 'ready',
+      profileError: null,
+      loading: false,
+      refreshProfile: vi.fn(),
+      signOut: vi.fn(),
+    });
+    rerender(
+      <CartProvider>
+        <CartProbe />
+      </CartProvider>
+    );
+    expect(screen.getByTestId('cart-count')).toHaveTextContent('1');
+
+    // User B signs in: must NOT see User A's bag
+    mockUseAuth.mockReturnValue({
+      user: { id: 'user-b', email: 'b@aurivon.in' },
+      profile: { id: 'user-b', role: 'CUSTOMER', full_name: 'B' },
+      profileStatus: 'ready',
+      profileError: null,
+      loading: false,
+      refreshProfile: vi.fn(),
+      signOut: vi.fn(),
+    });
+    rerender(
+      <CartProvider>
+        <CartProbe />
+      </CartProvider>
+    );
+    expect(screen.getByTestId('cart-count')).toHaveTextContent('0');
+
+    // Clearing Buy Now intent leaves bag untouched
+    fireEvent.click(screen.getByText('ClearBuyNow'));
+    expect(screen.getByTestId('buy-now')).toHaveTextContent('none');
+  });
+});

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { SlidersHorizontal } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { useLocationContext } from '../../contexts/LocationContext';
@@ -10,18 +10,20 @@ import { DEMO_CATEGORIES, getDemoProducts } from '../../lib/demoData';
 export function ProductsPage() {
   const { slug: categoryParam } = useParams<{ slug: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const { location } = useLocationContext();
 
   const [liveCategories, setLiveCategories] = useState<Category[]>([]);
   const [liveProducts, setLiveProducts] = useState<MarketplaceProduct[]>([]);
   const [loading, setLoading] = useState(isSupabaseConfigured);
+  const [loadError, setLoadError] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
 
-  const [categoryOverride, setCategoryOverride] = useState<string | null>(null);
-  const selectedCategory = categoryOverride ?? categoryParam ?? '';
+  const selectedCategory = categoryParam ?? '';
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
   const [onlyAvailable, setOnlyAvailable] = useState(false);
-  const [nearbyOnly, setNearbyOnly] = useState(searchParams.get('nearby') === '1');
+  const nearbyOnly = searchParams.get('nearby') === '1';
   const queryText = searchParams.get('q') ?? '';
 
   useEffect(() => {
@@ -38,7 +40,11 @@ export function ProductsPage() {
     if (!isSupabaseConfigured) return;
     let cancelled = false;
     (async () => {
-      const { data } = await supabase.rpc('get_nearby_products', {
+      await Promise.resolve();
+      if (cancelled) return;
+      setLoading(true);
+      setLoadError('');
+      const { data, error } = await supabase.rpc('get_nearby_products', {
         p_customer_lat: location.latitude,
         p_customer_lng: location.longitude,
         p_customer_city: location.city || null,
@@ -51,14 +57,19 @@ export function ProductsPage() {
         p_limit: 48,
       });
       if (!cancelled) {
-        setLiveProducts((data as MarketplaceProduct[]) ?? []);
+        if (error) {
+          setLoadError(error.message || 'Unable to load products right now.');
+          setLiveProducts([]);
+        } else {
+          setLiveProducts((data as MarketplaceProduct[]) ?? []);
+        }
         setLoading(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [location, selectedCategory, queryText, minPrice, maxPrice, onlyAvailable, nearbyOnly]);
+  }, [location, selectedCategory, queryText, minPrice, maxPrice, onlyAvailable, nearbyOnly, reloadTick]);
 
   const categories = isSupabaseConfigured ? liveCategories : DEMO_CATEGORIES;
   const products = useMemo(() => {
@@ -107,8 +118,14 @@ export function ProductsPage() {
         </div>
 
         <select
+          aria-label="Filter by category"
           value={selectedCategory}
-          onChange={(e) => setCategoryOverride(e.target.value)}
+          onChange={(e) => {
+            const nextSlug = e.target.value;
+            const search = searchParams.toString();
+            const qs = search ? `?${search}` : '';
+            navigate(nextSlug ? `/categories/${nextSlug}${qs}` : `/products${qs}`);
+          }}
           className="rounded-xl border border-neutral-200 bg-[#FAF8F5] px-3 py-1.5 text-sm focus:border-[#B38738] focus:outline-none"
         >
           <option value="">All Categories</option>
@@ -148,7 +165,15 @@ export function ProductsPage() {
           <input
             type="checkbox"
             checked={nearbyOnly}
-            onChange={(e) => setNearbyOnly(e.target.checked)}
+            onChange={(e) => {
+              const next = new URLSearchParams(searchParams);
+              if (e.target.checked) {
+                next.set('nearby', '1');
+              } else {
+                next.delete('nearby');
+              }
+              setSearchParams(next, { replace: true });
+            }}
             className="accent-[#722631]"
           />
           Nearby Shops (≤ 15 km)
@@ -157,6 +182,17 @@ export function ProductsPage() {
 
       {loading ? (
         <p className="mt-10 text-center text-sm text-neutral-500">Loading jewellery...</p>
+      ) : loadError ? (
+        <div className="mt-10 rounded-2xl border border-red-200 bg-white p-8 text-center">
+          <p className="text-sm text-red-700">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => setReloadTick((t) => t + 1)}
+            className="mt-4 rounded-full bg-[#722631] px-5 py-2 text-xs font-medium text-white"
+          >
+            Retry
+          </button>
+        </div>
       ) : products.length === 0 ? (
         <div className="mt-10 rounded-2xl border border-dashed border-neutral-300 bg-white p-10 text-center text-sm text-neutral-600">
           No matching jewellery found. Try adjusting your filters or location.

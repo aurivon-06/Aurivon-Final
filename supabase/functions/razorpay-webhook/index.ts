@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
     const admin = getServiceClient();
     const { data: payment } = await admin
       .from('payments')
-      .select('id, order_id, status, processed_webhook_events')
+      .select('id, order_id, amount_paise, amount, currency, status, processed_webhook_events')
       .eq('razorpay_order_id', rzpOrderId)
       .maybeSingle();
 
@@ -51,47 +51,76 @@ Deno.serve(async (req) => {
     const updatedEvents = [...(payment.processed_webhook_events ?? []), dedupKey];
 
     if (eventType === 'payment.authorized') {
-      await admin
-        .from('payments')
-        .update({
-          razorpay_payment_id: rzpPaymentId,
-          status: payment.status === 'captured' ? 'captured' : 'authorized',
-          processed_webhook_events: updatedEvents,
-        })
-        .eq('id', payment.id);
+      if (payment.status === 'pending') {
+        await admin
+          .from('payments')
+          .update({
+            razorpay_payment_id: rzpPaymentId,
+            status: 'authorized',
+            processed_webhook_events: updatedEvents,
+          })
+          .eq('id', payment.id);
+      } else {
+        await admin
+          .from('payments')
+          .update({ processed_webhook_events: updatedEvents })
+          .eq('id', payment.id);
+      }
     } else if (eventType === 'payment.captured') {
-      await admin
-        .from('payments')
-        .update({
-          razorpay_payment_id: rzpPaymentId,
-          status: 'captured',
-          processed_webhook_events: updatedEvents,
-        })
-        .eq('id', payment.id);
-      await admin
-        .from('orders')
-        .update({ order_status: 'confirmed' })
-        .eq('id', payment.order_id)
-        .eq('order_status', 'pending_payment');
+      const expectedAmountPaise = payment.amount_paise ?? Math.round(Number(payment.amount) * 100);
+      if (
+        paymentEntity?.currency !== (payment.currency ?? 'INR') ||
+        Number(paymentEntity?.amount) !== expectedAmountPaise
+      ) {
+        return errorResponse('Webhook payment amount or currency mismatch', 400, 'PAYMENT_MISMATCH');
+      }
+
+      const { error: rpcErr } = await admin.rpc('finalize_captured_payment', {
+        p_order_id: payment.order_id,
+        p_razorpay_order_id: rzpOrderId,
+        p_razorpay_payment_id: rzpPaymentId,
+        p_razorpay_signature: null,
+        p_event_id: dedupKey,
+        p_actor_id: null,
+      });
+
+      if (rpcErr) {
+        return errorResponse(rpcErr.message, 500);
+      }
     } else if (eventType === 'payment.failed') {
-      await admin
-        .from('payments')
-        .update({
-          razorpay_payment_id: rzpPaymentId,
-          status: 'failed',
-          failure_reason: paymentEntity?.error_description ?? 'Webhook reported payment failure',
-          processed_webhook_events: updatedEvents,
-        })
-        .eq('id', payment.id);
+      // Never regress a captured or refunded payment on a late failed event
+      if (payment.status === 'pending' || payment.status === 'authorized') {
+        await admin
+          .from('payments')
+          .update({
+            razorpay_payment_id: rzpPaymentId,
+            status: 'failed',
+            failure_reason: paymentEntity?.error_description ?? 'Webhook reported payment failure',
+            processed_webhook_events: updatedEvents,
+          })
+          .eq('id', payment.id);
+      } else {
+        await admin
+          .from('payments')
+          .update({ processed_webhook_events: updatedEvents })
+          .eq('id', payment.id);
+      }
     } else if (eventType === 'refund.processed' || eventType === 'payment.refunded') {
-      await admin
-        .from('payments')
-        .update({ status: 'refunded', processed_webhook_events: updatedEvents })
-        .eq('id', payment.id);
-      await admin
-        .from('orders')
-        .update({ order_status: 'refunded' })
-        .eq('id', payment.order_id);
+      if (payment.status !== 'refunded') {
+        await admin
+          .from('payments')
+          .update({ status: 'refunded', processed_webhook_events: updatedEvents })
+          .eq('id', payment.id);
+        await admin
+          .from('orders')
+          .update({ order_status: 'refunded' })
+          .eq('id', payment.order_id);
+      } else {
+        await admin
+          .from('payments')
+          .update({ processed_webhook_events: updatedEvents })
+          .eq('id', payment.id);
+      }
     } else {
       await admin
         .from('payments')
