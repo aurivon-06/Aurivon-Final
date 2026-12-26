@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ProductDetailPage } from '../pages/customer/ProductDetailPage';
 import { CartProvider, useCart } from '../contexts/CartContext';
+import { WishlistProvider } from '../contexts/WishlistContext';
 import { getDemoProducts } from '../lib/demoData';
 import { calculateRentalQuote, RENTAL_X_FACTOR } from '../lib/rental';
 import { buildQualityReport } from '../lib/imageEnhancer';
@@ -66,11 +67,13 @@ describe('Storefront Purchase Bar & Cart Isolation', () => {
 
     render(
       <CartProvider>
-        <MemoryRouter initialEntries={[`/products/${first.slug}`]}>
-          <Routes>
-            <Route path="/products/:slug" element={<ProductDetailPage />} />
-          </Routes>
-        </MemoryRouter>
+        <WishlistProvider>
+          <MemoryRouter initialEntries={[`/products/${first.slug}`]}>
+            <Routes>
+              <Route path="/products/:slug" element={<ProductDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </WishlistProvider>
       </CartProvider>
     );
 
@@ -154,11 +157,13 @@ describe('Storefront Purchase Bar & Cart Isolation', () => {
     const rentalProduct = getDemoProducts().find((p) => p.rental_enabled)!;
     render(
       <CartProvider>
-        <MemoryRouter initialEntries={[`/products/${rentalProduct.slug}`]}>
-          <Routes>
-            <Route path="/products/:slug" element={<ProductDetailPage />} />
-          </Routes>
-        </MemoryRouter>
+        <WishlistProvider>
+          <MemoryRouter initialEntries={[`/products/${rentalProduct.slug}`]}>
+            <Routes>
+              <Route path="/products/:slug" element={<ProductDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </WishlistProvider>
       </CartProvider>
     );
 
