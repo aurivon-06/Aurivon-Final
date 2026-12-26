@@ -11,6 +11,7 @@ import {
 import { AuthProvider } from './contexts/AuthContext';
 import { LocationProvider } from './contexts/LocationContext';
 import { CartProvider } from './contexts/CartContext';
+import { WishlistProvider } from './contexts/WishlistContext';
 import { CustomerHeader } from './components/CustomerHeader';
 import { Footer } from './components/Footer';
 import { LocationModal } from './components/LocationModal';
@@ -25,6 +26,7 @@ import { CartPage } from './pages/customer/CartPage';
 import { CheckoutPage } from './pages/customer/CheckoutPage';
 import { AccountPage } from './pages/customer/AccountPage';
 import { OrdersPage } from './pages/customer/OrdersPage';
+import { WishlistPage } from './pages/customer/WishlistPage';
 import { AuthCallbackPage } from './pages/auth/AuthCallbackPage';
 
 const JewellerAuthPage = lazy(() =>
@@ -179,14 +181,15 @@ export function App() {
       <AuthProvider>
         <LocationProvider>
           <CartProvider>
-            <Suspense
-              fallback={
-                <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] text-sm text-neutral-500">
-                  Loading...
-                </div>
-              }
-            >
-              <Routes>
+            <WishlistProvider>
+              <Suspense
+                fallback={
+                  <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] text-sm text-neutral-500">
+                    Loading...
+                  </div>
+                }
+              >
+                <Routes>
               {/* OAuth PKCE Callback */}
               <Route path="/auth/callback" element={<AuthCallbackPage />} />
 
@@ -198,6 +201,7 @@ export function App() {
                 <Route path="/products/:slug" element={<ProductDetailPage />} />
                 <Route path="/shops/:slug" element={<ShopProfilePage />} />
                 <Route path="/cart" element={<CartPage />} />
+                <Route path="/wishlist" element={<WishlistPage />} />
                 <Route path="/checkout" element={<CheckoutPage />} />
                 <Route path="/account" element={<AccountPage />} />
                 <Route path="/orders" element={<OrdersPage />} />
@@ -307,8 +311,9 @@ export function App() {
               />
 
               <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-            </Suspense>
+                </Routes>
+              </Suspense>
+            </WishlistProvider>
           </CartProvider>
         </LocationProvider>
       </AuthProvider>

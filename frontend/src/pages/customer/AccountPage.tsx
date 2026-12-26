@@ -105,13 +105,20 @@ export function AccountPage() {
               </button>
             </div>
           )}
-          <div className="mt-6 flex gap-3">
+          <div className="mt-6 flex flex-wrap gap-2.5">
             <button
               type="button"
               onClick={() => navigate('/orders')}
               className="rounded-full bg-[#722631] px-5 py-2.5 text-sm font-medium text-white"
             >
               My Orders
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/wishlist')}
+              className="rounded-full border border-[#B38738] px-5 py-2.5 text-sm font-medium text-[#722631]"
+            >
+              My Wishlist
             </button>
             <button
               type="button"

@@ -5,6 +5,7 @@ import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { MarketplaceProduct, PublicShop } from '../../types';
 import { ProductCard } from '../../components/ProductCard';
 import { DEMO_SHOPS, getDemoProducts } from '../../lib/demoData';
+import { FALLBACK_SHOP_SVG, onJewelleryImageError, onShopImageError } from '../../lib/imageFallbacks';
 
 export function ShopProfilePage() {
   const { slug } = useParams<{ slug: string }>();
@@ -90,26 +91,32 @@ export function ShopProfilePage() {
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
       <div className="overflow-hidden rounded-3xl border border-[#B38738]/25 bg-white">
         {shop.cover_image ? (
-          <img src={shop.cover_image} alt={shop.shop_name} className="h-48 w-full object-cover sm:h-64" />
+          <img
+            src={shop.cover_image}
+            alt={shop.shop_name}
+            onError={onJewelleryImageError}
+            className="h-40 w-full object-cover sm:h-64"
+          />
         ) : (
-          <div className="h-32 w-full bg-gradient-to-r from-[#722631] to-[#B38738]/80 sm:h-40" />
+          <div className="h-28 w-full bg-gradient-to-r from-[#722631] to-[#B38738]/80 sm:h-40" />
         )}
 
-        <div className="px-6 pb-6">
-          <div className="-mt-12 flex flex-wrap items-end gap-4">
+        <div className="px-4 pb-5 sm:px-6 sm:pb-6">
+          <div className="-mt-10 flex flex-wrap items-end gap-3 sm:-mt-12 sm:gap-4">
             <img
-              src={shop.profile_image}
+              src={shop.profile_image || FALLBACK_SHOP_SVG}
               alt={shop.shop_name}
-              className="h-24 w-24 rounded-full border-4 border-white bg-white object-cover shadow"
+              onError={onShopImageError}
+              className="h-20 w-20 rounded-full border-4 border-white bg-white object-cover shadow sm:h-24 sm:w-24"
             />
-            <div className="pt-2">
-              <h1 className="font-display text-3xl font-semibold text-[#252525]">{shop.shop_name}</h1>
-              <p className="flex items-center gap-1.5 text-sm text-neutral-600">
-                <MapPin className="h-4 w-4 text-[#722631]" />
+            <div className="min-w-0 flex-1 pt-2">
+              <h1 className="font-display truncate text-2xl font-semibold text-[#252525] sm:text-3xl">{shop.shop_name}</h1>
+              <p className="flex items-center gap-1.5 text-xs text-neutral-600 sm:text-sm">
+                <MapPin className="h-4 w-4 shrink-0 text-[#722631]" />
                 {shop.locality}, {shop.city}
               </p>
             </div>
-            <div className="ml-auto flex flex-wrap gap-2 pt-2 text-xs">
+            <div className="flex w-full flex-wrap gap-2 pt-1 text-xs sm:ml-auto sm:w-auto sm:pt-2">
               {shop.delivery_enabled && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F5] px-3 py-1 font-medium text-[#252525] border border-neutral-200">
                   <Truck className="h-3.5 w-3.5 text-[#B38738]" /> Delivery
@@ -133,7 +140,7 @@ export function ShopProfilePage() {
         <h2 className="font-display text-2xl font-semibold text-[#252525]">
           Jewellery from {shop.shop_name} ({products.length})
         </h2>
-        <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
           {products.map((p) => (
             <ProductCard key={p.id} product={p} />
           ))}

@@ -27,6 +27,7 @@ export function Footer() {
         <div>
           <h3 className="text-xs font-semibold tracking-wider text-[#252525] uppercase">Customer Care</h3>
           <ul className="mt-3 space-y-2 text-sm text-neutral-600">
+            <li><Link to="/wishlist" className="hover:text-[#722631]">My Wishlist</Link></li>
             <li><Link to="/orders" className="hover:text-[#722631]">Orders & Returns</Link></li>
             <li><Link to="/account" className="hover:text-[#722631]">My Account</Link></li>
             <li className="text-xs text-neutral-500">

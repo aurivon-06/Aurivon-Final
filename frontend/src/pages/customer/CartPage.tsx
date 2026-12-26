@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Trash2, ShoppingBag, Store } from 'lucide-react';
 import { useCart } from '../../contexts/CartContext';
 import { formatINR } from '../../lib/format';
+import { FALLBACK_JEWELLERY_SVG, onJewelleryImageError } from '../../lib/imageFallbacks';
 
 export function CartPage() {
   const { items, subtotal, updateQuantity, removeItem } = useCart();
@@ -65,9 +66,14 @@ export function CartPage() {
 
               <div className="divide-y divide-neutral-100">
                 {group.items.map((item) => (
-                  <div key={item.productId} className="flex items-center gap-4 py-4">
-                    <Link to={`/products/${item.slug}`} className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-[#FAF8F5]">
-                      <img src={item.primaryImage} alt={item.name} className="h-full w-full object-cover" />
+                  <div key={item.productId} className="flex items-center gap-3 py-3.5 sm:gap-4 sm:py-4">
+                    <Link to={`/products/${item.slug}`} className="h-18 w-18 shrink-0 overflow-hidden rounded-xl bg-[#FAF8F5] sm:h-20 sm:w-20">
+                      <img
+                        src={item.primaryImage || FALLBACK_JEWELLERY_SVG}
+                        alt={item.name}
+                        onError={onJewelleryImageError}
+                        className="h-full w-full object-cover"
+                      />
                     </Link>
                     <div className="min-w-0 flex-1">
                       <Link to={`/products/${item.slug}`} className="line-clamp-1 font-medium text-[#252525] hover:text-[#722631]">

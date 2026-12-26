@@ -213,7 +213,7 @@ export function HomePage() {
             </Link>
           </div>
         ) : (
-          <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
             {nearYou.map((p) => (
               <ProductCard key={p.id} product={p} />
             ))}
@@ -230,7 +230,7 @@ export function HomePage() {
               Available for Faster Delivery
             </h2>
           </div>
-          <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
             {fasterDelivery.map((p) => (
               <ProductCard key={`fast-${p.id}`} product={p} />
             ))}
@@ -249,7 +249,7 @@ export function HomePage() {
               View all
             </Link>
           </div>
-          <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
             {newArrivals.slice(0, 4).map((p) => (
               <ProductCard key={`new-${p.id}`} product={p} />
             ))}
@@ -266,7 +266,7 @@ export function HomePage() {
               Trending Jewellery
             </h2>
           </div>
-          <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
             {trending.slice(0, 4).map((p) => (
               <ProductCard key={`trend-${p.id}`} product={p} />
             ))}

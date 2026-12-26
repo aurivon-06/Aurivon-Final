@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, MapPin, ShieldCheck, ShoppingBag, Store, Truck } from 'lucide-react';
+import { ArrowLeft, Heart, MapPin, ShieldCheck, ShoppingBag, Store, Truck } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { MarketplaceProduct } from '../../types';
 import { availabilityBadge, formatINR } from '../../lib/format';
@@ -14,8 +14,14 @@ import {
   RENTAL_X_FACTOR,
 } from '../../lib/rental';
 import { useCart } from '../../contexts/CartContext';
+import { useWishlist } from '../../contexts/WishlistContext';
 import { getDemoProducts } from '../../lib/demoData';
-import { FALLBACK_JEWELLERY_SVG, onJewelleryImageError } from '../../lib/imageFallbacks';
+import {
+  FALLBACK_JEWELLERY_SVG,
+  FALLBACK_SHOP_SVG,
+  onJewelleryImageError,
+  onShopImageError,
+} from '../../lib/imageFallbacks';
 
 interface ProductImageRow {
   id: string;
@@ -32,6 +38,7 @@ function ProductDetailContent({ slug }: { slug?: string }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { items, addItem, setBuyNowIntent } = useCart();
+  const { isWishlisted, toggleWishlist } = useWishlist();
 
   const [liveProduct, setLiveProduct] = useState<MarketplaceProduct | null>(null);
   const [liveImages, setLiveImages] = useState<ProductImageRow[]>([]);
@@ -257,8 +264,10 @@ function ProductDetailContent({ slug }: { slug?: string }) {
     navigate('/checkout?mode=buy_now');
   };
 
+  const wishlisted = isWishlisted(product.id);
+
   return (
-    <main className={`mx-auto max-w-6xl px-4 py-6 sm:px-6 ${canBuy ? 'pb-36 md:pb-8' : 'pb-10'}`}>
+    <main className={`mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 ${canBuy ? 'pb-36 md:pb-8' : 'pb-10'}`}>
       <div className="mb-4">
         <Link
           to={backHref}
@@ -269,16 +278,24 @@ function ProductDetailContent({ slug }: { slug?: string }) {
         </Link>
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-12">
+      <div className="grid gap-6 lg:grid-cols-12 lg:gap-8">
         {/* Image Gallery */}
         <div className="lg:col-span-7">
-          <div className="aspect-[4/5] overflow-hidden rounded-3xl border border-neutral-200 bg-white">
+          <div className="relative aspect-[4/5] overflow-hidden rounded-3xl border border-neutral-200 bg-white">
             <img
               src={activeImage || product.primary_image || FALLBACK_JEWELLERY_SVG}
               alt={product.name}
               onError={onJewelleryImageError}
               className="h-full w-full object-cover"
             />
+            <button
+              type="button"
+              onClick={() => toggleWishlist(product)}
+              aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
+              className="absolute top-3.5 right-3.5 flex h-10 w-10 items-center justify-center rounded-full border border-neutral-200/80 bg-white/95 text-[#722631] shadow-sm backdrop-blur transition active:scale-90 hover:bg-white"
+            >
+              <Heart className={`h-5 w-5 ${wishlisted ? 'fill-[#722631] text-[#722631]' : 'text-[#252525]'}`} />
+            </button>
           </div>
           {gallery.length > 1 && (
             <div className="mt-3 flex gap-3 overflow-x-auto pb-1">
@@ -293,7 +310,12 @@ function ProductDetailContent({ slug }: { slug?: string }) {
                     activeImage === img.image_url ? 'border-[#722631]' : 'border-transparent'
                   }`}
                 >
-                  <img src={img.image_url} alt="" className="h-full w-full object-cover" />
+                  <img
+                    src={img.image_url || FALLBACK_JEWELLERY_SVG}
+                    alt=""
+                    onError={onJewelleryImageError}
+                    className="h-full w-full object-cover"
+                  />
                 </button>
               ))}
             </div>
@@ -304,13 +326,13 @@ function ProductDetailContent({ slug }: { slug?: string }) {
         <div className="lg:col-span-5">
           {product.category_name && (
             <Link
-              to={`/categories/${product.category_slug}`}
+              to={product.category_slug ? `/categories/${product.category_slug}` : '/products'}
               className="text-xs font-medium tracking-wider text-[#B38738] uppercase hover:underline"
             >
               {product.category_name}
             </Link>
           )}
-          <h1 className="font-display mt-1 text-3xl font-semibold text-[#252525] sm:text-4xl">
+          <h1 className="font-display mt-1 text-2xl font-semibold text-[#252525] sm:text-4xl">
             {product.name}
           </h1>
 
@@ -324,11 +346,12 @@ function ProductDetailContent({ slug }: { slug?: string }) {
           {/* Shop Identity Card (Strictly Public Info Only) */}
           <Link
             to={`/shops/${product.shop_slug}`}
-            className="mt-6 flex items-center gap-3.5 rounded-2xl border border-[#B38738]/30 bg-white p-4 transition hover:border-[#B38738]"
+            className="mt-5 flex items-center gap-3.5 rounded-2xl border border-[#B38738]/30 bg-white p-3.5 transition hover:border-[#B38738] sm:mt-6 sm:p-4"
           >
             <img
-              src={product.shop_profile_image}
+              src={product.shop_profile_image || FALLBACK_SHOP_SVG}
               alt={product.shop_name}
+              onError={onShopImageError}
               className="h-12 w-12 shrink-0 rounded-full border border-[#B38738]/40 object-cover"
             />
             <div className="min-w-0 flex-1">
@@ -473,11 +496,11 @@ function ProductDetailContent({ slug }: { slug?: string }) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="flex items-center gap-2.5">
                   <button
                     type="button"
                     onClick={handleAdd}
-                    className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full border border-[#722631] bg-white py-2.5 text-xs font-medium text-[#722631] transition active:scale-95 hover:bg-[#722631]/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631] focus-visible:ring-offset-2 sm:py-3 sm:text-sm"
+                    className="inline-flex flex-1 min-w-0 items-center justify-center gap-1.5 rounded-full border border-[#722631] bg-white py-2.5 text-xs font-medium text-[#722631] transition active:scale-95 hover:bg-[#722631]/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631] focus-visible:ring-offset-2 sm:py-3 sm:text-sm"
                   >
                     <ShoppingBag className="h-4 w-4 shrink-0" />
                     <span className="truncate">
@@ -487,9 +510,17 @@ function ProductDetailContent({ slug }: { slug?: string }) {
                   <button
                     type="button"
                     onClick={handleBuyNow}
-                    className="min-w-0 rounded-full bg-[#722631] py-2.5 text-xs font-medium text-white transition active:scale-95 hover:bg-[#581C25] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631] focus-visible:ring-offset-2 sm:py-3 sm:text-sm"
+                    className="flex-1 min-w-0 rounded-full bg-[#722631] py-2.5 text-xs font-medium text-white transition active:scale-95 hover:bg-[#581C25] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#722631] focus-visible:ring-offset-2 sm:py-3 sm:text-sm"
                   >
                     {activeMode === 'rent' ? 'Rent Now' : 'Buy Now'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleWishlist(product)}
+                    aria-label={wishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-neutral-200 bg-white text-[#722631] transition active:scale-95 hover:border-[#B38738] sm:h-11 sm:w-11"
+                  >
+                    <Heart className={`h-5 w-5 ${wishlisted ? 'fill-[#722631]' : ''}`} />
                   </button>
                 </div>
 

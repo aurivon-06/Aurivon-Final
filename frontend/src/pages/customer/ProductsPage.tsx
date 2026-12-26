@@ -25,6 +25,7 @@ export function ProductsPage() {
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const nearbyOnly = searchParams.get('nearby') === '1';
   const queryText = searchParams.get('q') ?? '';
+  const sortMode = searchParams.get('sort') ?? '';
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -73,18 +74,25 @@ export function ProductsPage() {
 
   const categories = isSupabaseConfigured ? liveCategories : DEMO_CATEGORIES;
   const products = useMemo(() => {
-    if (isSupabaseConfigured) return liveProducts;
-    return getDemoProducts({
-      lat: location.latitude,
-      lng: location.longitude,
-      categorySlug: selectedCategory || null,
-      search: queryText || null,
-      minPrice: minPrice ? Number(minPrice) : null,
-      maxPrice: maxPrice ? Number(maxPrice) : null,
-      onlyAvailable,
-      maxDistanceKm: nearbyOnly ? 15 : null,
-    });
-  }, [liveProducts, location.latitude, location.longitude, selectedCategory, queryText, minPrice, maxPrice, onlyAvailable, nearbyOnly]);
+    const base = isSupabaseConfigured
+      ? liveProducts
+      : getDemoProducts({
+          lat: location.latitude,
+          lng: location.longitude,
+          categorySlug: selectedCategory || null,
+          search: queryText || null,
+          minPrice: minPrice ? Number(minPrice) : null,
+          maxPrice: maxPrice ? Number(maxPrice) : null,
+          onlyAvailable,
+          maxDistanceKm: nearbyOnly ? 15 : null,
+        });
+    if (sortMode === 'newest') {
+      return [...base].sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+    }
+    return base;
+  }, [liveProducts, location.latitude, location.longitude, selectedCategory, queryText, minPrice, maxPrice, onlyAvailable, nearbyOnly, sortMode]);
 
   const activeCategory = categories.find((c) => c.slug === selectedCategory);
 
@@ -111,8 +119,8 @@ export function ProductsPage() {
       </div>
 
       {/* Filters */}
-      <div className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl border border-neutral-200/80 bg-white p-4">
-        <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
+      <div className="mt-5 grid grid-cols-2 gap-2.5 rounded-2xl border border-neutral-200/80 bg-white p-3.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3 sm:p-4">
+        <div className="col-span-2 flex items-center gap-1.5 text-xs font-semibold tracking-wider text-neutral-500 uppercase sm:col-span-1">
           <SlidersHorizontal className="h-4 w-4 text-[#B38738]" />
           Filters
         </div>
@@ -126,7 +134,7 @@ export function ProductsPage() {
             const qs = search ? `?${search}` : '';
             navigate(nextSlug ? `/categories/${nextSlug}${qs}` : `/products${qs}`);
           }}
-          className="rounded-xl border border-neutral-200 bg-[#FAF8F5] px-3 py-1.5 text-sm focus:border-[#B38738] focus:outline-none"
+          className="col-span-2 w-full rounded-xl border border-neutral-200 bg-[#FAF8F5] px-3 py-2 text-sm focus:border-[#B38738] focus:outline-none sm:w-auto sm:py-1.5"
         >
           <option value="">All Categories</option>
           {categories.map((c) => (
@@ -140,7 +148,7 @@ export function ProductsPage() {
           placeholder="Min ₹"
           value={minPrice}
           onChange={(e) => setMinPrice(e.target.value)}
-          className="w-24 rounded-xl border border-neutral-200 bg-[#FAF8F5] px-3 py-1.5 text-sm focus:border-[#B38738] focus:outline-none"
+          className="w-full rounded-xl border border-neutral-200 bg-[#FAF8F5] px-3 py-2 text-sm focus:border-[#B38738] focus:outline-none sm:w-24 sm:py-1.5"
         />
         <input
           type="number"
@@ -148,7 +156,7 @@ export function ProductsPage() {
           placeholder="Max ₹"
           value={maxPrice}
           onChange={(e) => setMaxPrice(e.target.value)}
-          className="w-24 rounded-xl border border-neutral-200 bg-[#FAF8F5] px-3 py-1.5 text-sm focus:border-[#B38738] focus:outline-none"
+          className="w-full rounded-xl border border-neutral-200 bg-[#FAF8F5] px-3 py-2 text-sm focus:border-[#B38738] focus:outline-none sm:w-24 sm:py-1.5"
         />
 
         <label className="flex cursor-pointer items-center gap-2 text-sm text-[#252525]">
@@ -198,7 +206,7 @@ export function ProductsPage() {
           No matching jewellery found. Try adjusting your filters or location.
         </div>
       ) : (
-        <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
           {products.map((p) => (
             <ProductCard key={p.id} product={p} />
           ))}
