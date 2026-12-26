@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { Instagram, Mail } from 'lucide-react';
 
 export function Footer() {
   return (
@@ -12,6 +13,25 @@ export function Footer() {
           <p className="mt-3 text-sm leading-relaxed text-neutral-600">
             Curated artificial, oxidised, gold-plated, festive and bridal jewellery from trusted neighbourhood shops.
           </p>
+          <div className="mt-4 space-y-2 text-sm text-neutral-700">
+            <h3 className="text-xs font-semibold tracking-wider text-[#252525] uppercase">Contact Us</h3>
+            <a
+              href="mailto:connectaurivon@gmail.com"
+              className="flex items-center gap-2 text-neutral-600 transition hover:text-[#722631]"
+            >
+              <Mail className="h-4 w-4 shrink-0 text-[#B38738]" />
+              <span>connectaurivon@gmail.com</span>
+            </a>
+            <a
+              href="https://www.instagram.com/aurivon.in?cnvx=dG4ybDRzaW4wN29q"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-2 text-neutral-600 transition hover:text-[#722631]"
+            >
+              <Instagram className="h-4 w-4 shrink-0 text-[#B38738]" />
+              <span>@aurivon.in</span>
+            </a>
+          </div>
         </div>
 
         <div>
