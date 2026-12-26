@@ -8,6 +8,7 @@ import { isSupabaseConfigured, supabase } from '../../lib/supabaseClient';
 import { getDemoProducts } from '../../lib/demoData';
 import { formatINR } from '../../lib/format';
 import { calculateRentalQuote, clampRentalDays } from '../../lib/rental';
+import { buildCheckoutSignature } from '../../lib/checkoutAttempt';
 import { CartItem } from '../../types';
 
 declare global {
@@ -236,16 +237,37 @@ export function CheckoutPage() {
   const [error, setError] = useState('');
   const [pendingMessage, setPendingMessage] = useState('');
 
-  // Reset attempt key whenever the basket composition or fulfilment choices change
+  // Reset attempt key whenever the basket composition, rental selection, address, or fulfilment choices change
   const basketSignature = useMemo(
     () =>
-      JSON.stringify({
+      buildCheckoutSignature({
         isBuyNow,
-        items: checkoutItems.map((i) => ({ id: i.productId, q: i.quantity, p: i.price })),
+        items: checkoutItems,
         fulfilmentMap,
-        pincode: pincode.trim(),
+        shippingAddress: {
+          recipientName,
+          phone,
+          line1,
+          locality,
+          city,
+          pincode,
+          latitude: location.latitude,
+          longitude: location.longitude,
+        },
       }),
-    [isBuyNow, checkoutItems, fulfilmentMap, pincode]
+    [
+      isBuyNow,
+      checkoutItems,
+      fulfilmentMap,
+      recipientName,
+      phone,
+      line1,
+      locality,
+      city,
+      pincode,
+      location.latitude,
+      location.longitude,
+    ]
   );
   const attemptKeyRef = useRef<string>(createAttemptKey());
   useEffect(() => {
@@ -430,6 +452,7 @@ export function CheckoutPage() {
       const { data: orderRes, error: orderErr } = await supabase.functions.invoke('razorpay-create-order', {
         body: {
           attemptKey: attemptKeyRef.current,
+          isBuyNow,
           expectedTotalPaise,
           items: checkoutItems.map((i) => ({
             productId: i.productId,
@@ -466,7 +489,25 @@ export function CheckoutPage() {
       });
 
       if (orderErr || orderRes?.error) {
-        throw new Error(orderRes?.error ?? orderErr?.message ?? 'Failed to initialize payment.');
+        let errCode = orderRes?.code as string | undefined;
+        let errMsg = (orderRes?.error ?? orderErr?.message ?? 'Failed to initialize payment.') as string;
+        const errCtx = (orderErr as { context?: Response } | null)?.context;
+        if (errCtx && typeof errCtx.clone === 'function') {
+          try {
+            const payload = (await errCtx.clone().json()) as { code?: string; error?: string };
+            if (payload?.code) errCode = payload.code;
+            if (payload?.error) errMsg = payload.error;
+          } catch {
+            // Keep fallback message
+          }
+          if (errCtx.status === 409 && !errCode) {
+            errCode = 'ATTEMPT_KEY_CONFLICT';
+          }
+        }
+        if (errCode === 'ATTEMPT_KEY_CONFLICT') {
+          attemptKeyRef.current = createAttemptKey();
+        }
+        throw new Error(errMsg);
       }
 
       const options = {
