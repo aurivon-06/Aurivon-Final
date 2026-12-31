@@ -109,6 +109,17 @@ export function AuthCallbackPage() {
         return;
       }
 
+      // Normal login: route registered JEWELLER accounts to the Jeweller Portal unless returning to checkout/orders
+      if (profile?.role === 'JEWELLER' && safeNext === '/') {
+        const { data: shop } = await supabase
+          .from('jeweller_profiles')
+          .select('id')
+          .eq('user_id', session.user.id)
+          .maybeSingle();
+        navigate(shop ? '/jeweller/dashboard' : '/jeweller/register', { replace: true });
+        return;
+      }
+
       navigate(safeNext, { replace: true });
     })();
   }, [searchParams, navigate, refreshProfile]);
