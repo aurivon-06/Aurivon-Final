@@ -49,8 +49,24 @@ export function AccountPage() {
     setLoading(true);
     try {
       if (mode === 'login') {
-        const { error: err } = await supabase.auth.signInWithPassword({ email, password });
+        const { data, error: err } = await supabase.auth.signInWithPassword({ email, password });
         if (err) throw err;
+        if (data.user && redirect === '/') {
+          const { data: prof } = await supabase
+            .from('profiles')
+            .select('role')
+            .eq('id', data.user.id)
+            .maybeSingle();
+          if (prof?.role === 'JEWELLER') {
+            const { data: shop } = await supabase
+              .from('jeweller_profiles')
+              .select('id')
+              .eq('user_id', data.user.id)
+              .maybeSingle();
+            navigate(shop ? '/jeweller/dashboard' : '/jeweller/register');
+            return;
+          }
+        }
         navigate(redirect);
       } else {
         const { error: err } = await supabase.auth.signUp({
@@ -106,6 +122,15 @@ export function AccountPage() {
             </div>
           )}
           <div className="mt-6 flex flex-wrap gap-2.5">
+            {profile?.role === 'JEWELLER' && (
+              <button
+                type="button"
+                onClick={() => navigate('/jeweller/dashboard')}
+                className="rounded-full bg-[#B38738] px-5 py-2.5 text-sm font-medium text-white"
+              >
+                Jeweller Portal
+              </button>
+            )}
             <button
               type="button"
               onClick={() => navigate('/orders')}

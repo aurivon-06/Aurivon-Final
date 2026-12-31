@@ -4,6 +4,31 @@ import { getDeliveryProvider } from '../_shared/deliveryProvider.ts';
 
 const RENTAL_X_FACTOR = 0.10; // 4% margin + 3% depreciation + 3% risk
 
+function normalizeStr(val: unknown): string {
+  return typeof val === 'string' ? val.trim() : val == null ? '' : String(val).trim();
+}
+
+function normalizeCoord(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : null;
+}
+
+function addressesEqual(a: Record<string, unknown> | null | undefined, b: Record<string, unknown> | null | undefined): boolean {
+  const left = a ?? {};
+  const right = b ?? {};
+  return (
+    normalizeStr(left.recipient_name) === normalizeStr(right.recipient_name) &&
+    normalizeStr(left.phone) === normalizeStr(right.phone) &&
+    normalizeStr(left.line1) === normalizeStr(right.line1) &&
+    normalizeStr(left.locality) === normalizeStr(right.locality) &&
+    normalizeStr(left.city) === normalizeStr(right.city) &&
+    normalizeStr(left.pincode) === normalizeStr(right.pincode) &&
+    normalizeCoord(left.latitude) === normalizeCoord(right.latitude) &&
+    normalizeCoord(left.longitude) === normalizeCoord(right.longitude)
+  );
+}
+
 interface CheckoutItemInput {
   productId: string;
   quantity: number;
@@ -51,29 +76,7 @@ Deno.serve(async (req) => {
     }
 
     const admin = getServiceClient();
-
-    // Idempotent reuse of an existing pending order for the same customer attemptKey
-    if (attemptKey) {
-      const { data: existingOrder } = await admin
-        .from('orders')
-        .select('id, order_number, order_status, payments ( razorpay_order_id, amount_paise, amount, currency, status )')
-        .eq('customer_id', auth.user.id)
-        .eq('attempt_key', attemptKey)
-        .maybeSingle();
-
-      const existingPayment = (existingOrder as any)?.payments?.[0];
-      if (existingOrder && existingOrder.order_status === 'pending_payment' && existingPayment?.razorpay_order_id) {
-        return jsonResponse({
-          orderId: existingOrder.id,
-          orderNumber: existingOrder.order_number,
-          razorpayOrderId: existingPayment.razorpay_order_id,
-          amountPaise: existingPayment.amount_paise ?? Math.round(Number(existingPayment.amount) * 100),
-          currency: existingPayment.currency ?? 'INR',
-          keyId: rzpKeyId,
-          reused: true,
-        });
-      }
-    }
+    const isBuyNow = Boolean(body.isBuyNow);
 
     // Normalize basket by aggregating quantities per unique productId
     const aggregatedMap = new Map<string, number>();
@@ -97,7 +100,7 @@ Deno.serve(async (req) => {
     const { data: products, error: prodErr } = await admin
       .from('products')
       .select(`
-        id, seller_id, name, price, quantity, primary_image, availability_status, moderation_status,
+        id, seller_id, name, price, quantity, primary_image, availability_status, moderation_status, rental_enabled,
         jeweller_profiles!inner ( id, shop_name, pincode, latitude, longitude, delivery_enabled, collection_enabled, verification_status )
       `)
       .in('id', productIds);
@@ -128,6 +131,9 @@ Deno.serve(async (req) => {
       }
 
       const modeInfo = modeMap.get(productId) ?? { purchaseMode: 'buy' as const, rentalDays: null };
+      if (modeInfo.purchaseMode === 'rent' && !product.rental_enabled) {
+        return errorResponse(`${product.name} is not available for rental`, 400, 'RENTAL_NOT_ENABLED');
+      }
       const unitPaise =
         modeInfo.purchaseMode === 'rent' && modeInfo.rentalDays
           ? Math.round(modeInfo.rentalDays * RENTAL_X_FACTOR * Number(product.price) * 100)
@@ -151,7 +157,14 @@ Deno.serve(async (req) => {
         subtotalPaise: 0,
         fulfilmentType,
       };
-      group.items.push({ product, qty, lineTotal: Number((linePaise / 100).toFixed(2)) });
+      group.items.push({
+        product,
+        qty,
+        unitPrice: Number((unitPaise / 100).toFixed(2)),
+        lineTotal: Number((linePaise / 100).toFixed(2)),
+        purchaseMode: modeInfo.purchaseMode,
+        rentalDays: modeInfo.rentalDays,
+      });
       group.subtotalPaise += linePaise;
       sellerGroups.set(product.seller_id, group);
     }
@@ -231,6 +244,79 @@ Deno.serve(async (req) => {
     const subtotal = Number((subtotalPaise / 100).toFixed(2));
     const deliveryTotal = Number((deliveryTotalPaise / 100).toFixed(2));
     const totalAmount = Number((amountPaise / 100).toFixed(2));
+
+    const orderItemsPayload = Array.from(sellerGroups.values()).flatMap((group) =>
+      group.items.map(({ product, qty, unitPrice, lineTotal, purchaseMode, rentalDays }) => ({
+        seller_id: product.seller_id,
+        product_id: product.id,
+        product_name: product.name,
+        product_image: product.primary_image,
+        unit_price: unitPrice,
+        quantity: qty,
+        line_total: lineTotal,
+        fulfilment_type: group.fulfilmentType,
+        purchase_mode: purchaseMode,
+        rental_days: rentalDays,
+      }))
+    );
+
+    // Idempotent reuse of an existing pending order ONLY when the basket, fulfilment, address, and amount still match
+    if (attemptKey) {
+      const { data: existingOrder } = await admin
+        .from('orders')
+        .select(`
+          id, order_number, order_status, is_buy_now, shipping_address,
+          payments ( razorpay_order_id, amount_paise, amount, currency, status ),
+          order_items ( product_id, quantity, purchase_mode, rental_days, fulfilment_type )
+        `)
+        .eq('customer_id', auth.user.id)
+        .eq('attempt_key', attemptKey)
+        .maybeSingle();
+
+      const existingPayment = (existingOrder as any)?.payments?.[0];
+      if (existingOrder) {
+        const existingAmountPaise =
+          existingPayment?.amount_paise ?? Math.round(Number(existingPayment?.amount ?? 0) * 100);
+        const existingItems = ((existingOrder as any).order_items ?? [])
+          .map((i: any) => `${i.product_id}:${i.quantity}:${i.purchase_mode ?? 'buy'}:${i.rental_days ?? ''}:${i.fulfilment_type}`)
+          .sort()
+          .join('|');
+        const currentItems = orderItemsPayload
+          .map((i) => `${i.product_id}:${i.quantity}:${i.purchase_mode}:${i.rental_days ?? ''}:${i.fulfilment_type}`)
+          .sort()
+          .join('|');
+        const sameAddress = addressesEqual(
+          (existingOrder as any).shipping_address,
+          shippingAddress
+        );
+
+        if (
+          existingOrder.order_status === 'pending_payment' &&
+          existingPayment?.razorpay_order_id &&
+          existingAmountPaise === amountPaise &&
+          Boolean((existingOrder as any).is_buy_now) === isBuyNow &&
+          existingItems === currentItems &&
+          sameAddress
+        ) {
+          return jsonResponse({
+            orderId: existingOrder.id,
+            orderNumber: existingOrder.order_number,
+            razorpayOrderId: existingPayment.razorpay_order_id,
+            amountPaise: existingAmountPaise,
+            currency: existingPayment.currency ?? 'INR',
+            keyId: rzpKeyId,
+            reused: true,
+          });
+        }
+
+        return errorResponse(
+          'Checkout details changed since this attempt started. Please retry payment.',
+          409,
+          'ATTEMPT_KEY_CONFLICT'
+        );
+      }
+    }
+
     const orderNumber = `AUR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 
     // Create Razorpay order server-side
@@ -254,19 +340,6 @@ Deno.serve(async (req) => {
       return errorResponse(rzpData?.error?.description ?? 'Razorpay order creation failed', 502, 'RAZORPAY_ERROR');
     }
 
-    const orderItemsPayload = Array.from(sellerGroups.values()).flatMap((group) =>
-      group.items.map(({ product, qty, lineTotal }) => ({
-        seller_id: product.seller_id,
-        product_id: product.id,
-        product_name: product.name,
-        product_image: product.primary_image,
-        unit_price: product.price,
-        quantity: qty,
-        line_total: lineTotal,
-        fulfilment_type: group.fulfilmentType,
-      }))
-    );
-
     const { data: orderId, error: atomicErr } = await admin.rpc('create_checkout_order_atomic', {
       p_order_number: orderNumber,
       p_customer_id: auth.user.id,
@@ -284,6 +357,7 @@ Deno.serve(async (req) => {
       p_razorpay_order_id: rzpData.id,
       p_items: orderItemsPayload,
       p_shipments: shipmentDrafts,
+      p_is_buy_now: isBuyNow,
     });
 
     if (atomicErr || !orderId) {

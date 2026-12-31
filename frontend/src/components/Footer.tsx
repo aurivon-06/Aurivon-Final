@@ -60,7 +60,6 @@ export function Footer() {
           <h3 className="text-xs font-semibold tracking-wider text-[#252525] uppercase">Portals</h3>
           <ul className="mt-3 space-y-2 text-sm text-neutral-600">
             <li><Link to="/jeweller/login" className="hover:text-[#722631]">Jeweller Portal</Link></li>
-            <li><Link to="/jeweller/register" className="hover:text-[#722631]">Sell on AURIVON</Link></li>
             <li><Link to="/admin/login" className="hover:text-[#722631]">Admin Panel</Link></li>
           </ul>
         </div>
