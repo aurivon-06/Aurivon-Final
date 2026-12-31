@@ -91,11 +91,16 @@ export function AuthCallbackPage() {
           return;
         }
         if (profile?.role === 'JEWELLER') {
-          const { data: shop } = await supabase
+          const { data: shop, error: shopErr } = await supabase
             .from('jeweller_profiles')
             .select('id')
             .eq('user_id', session.user.id)
             .maybeSingle();
+          if (shopErr) {
+            setErrorMessage(shopErr.message);
+            setStatus('error');
+            return;
+          }
           navigate(shop ? '/jeweller/dashboard' : '/jeweller/register', { replace: true });
           return;
         }

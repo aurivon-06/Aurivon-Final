@@ -1,33 +1,69 @@
 import { useState, FormEvent } from 'react';
 import { MapPin, Navigation, X } from 'lucide-react';
 import { useLocationContext } from '../contexts/LocationContext';
-import { findAreaByPincode, POPULAR_AREAS, requestBrowserCoordinates } from '../lib/geo';
+import {
+  findAreaByPincode,
+  geocodeManualLocation,
+  POPULAR_AREAS,
+  requestBrowserCoordinates,
+  reverseGeocodeCoordinates,
+} from '../lib/geo';
 
 export function LocationModal() {
   const { isModalOpen, closeLocationModal, location, setLocation } = useLocationContext();
-  const [pincode, setPincode] = useState(location.pincode);
-  const [locality, setLocality] = useState(location.locality);
-  const [city, setCity] = useState(location.city);
-  const [gpsLoading, setGpsLoading] = useState(false);
-  const [error, setError] = useState('');
-
   if (!isModalOpen) return null;
+
+  return (
+    <LocationModalContent
+      key={`${location.pincode}-${location.locality}-${location.city}`}
+      initialPincode={location.pincode}
+      initialLocality={location.locality}
+      initialCity={location.city}
+      onClose={closeLocationModal}
+      onApply={setLocation}
+    />
+  );
+}
+
+function LocationModalContent({
+  initialPincode,
+  initialLocality,
+  initialCity,
+  onClose,
+  onApply,
+}: {
+  initialPincode: string;
+  initialLocality: string;
+  initialCity: string;
+  onClose: () => void;
+  onApply: ReturnType<typeof useLocationContext>['setLocation'];
+}) {
+  const [pincode, setPincode] = useState(initialPincode);
+  const [locality, setLocality] = useState(initialLocality);
+  const [city, setCity] = useState(initialCity);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [savingManual, setSavingManual] = useState(false);
+  const [error, setError] = useState('');
 
   const handleUseGps = async () => {
     setError('');
     setGpsLoading(true);
     try {
       const coords = await requestBrowserCoordinates();
-      setLocation({
-        label: 'Current Location (GPS)',
-        locality: locality || 'Nearby Area',
-        city: city || 'Your City',
-        pincode: pincode || '',
+      const resolved = await reverseGeocodeCoordinates(coords.latitude, coords.longitude);
+      const nextLocality = resolved?.locality || 'Current Area';
+      const nextCity = resolved?.city || '';
+      const nextPincode = resolved?.pincode || '';
+      onApply({
+        label: nextCity ? `${nextLocality}, ${nextCity}` : nextLocality || 'Current Location (GPS)',
+        locality: nextLocality,
+        city: nextCity,
+        pincode: nextPincode,
         latitude: coords.latitude,
         longitude: coords.longitude,
         source: 'gps',
       });
-      closeLocationModal();
+      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to detect GPS location.');
     } finally {
@@ -35,26 +71,43 @@ export function LocationModal() {
     }
   };
 
-  const handleManualSubmit = (e: FormEvent) => {
+  const handleManualSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
     const matched = findAreaByPincode(pincode);
-    const cleanLocality = locality.trim() || matched?.locality || pincode.trim();
-    const cleanCity = city.trim() || matched?.city || '';
-    if (!cleanLocality && !pincode.trim()) {
+    let cleanLocality = locality.trim() || matched?.locality || pincode.trim();
+    let cleanCity = city.trim() || matched?.city || '';
+    const cleanPincode = pincode.trim() || matched?.pincode || '';
+    if (!cleanLocality && !cleanPincode) {
       setError('Enter your locality or PIN code.');
       return;
     }
-    setLocation({
+
+    let lat: number | null = matched?.latitude ?? null;
+    let lng: number | null = matched?.longitude ?? null;
+
+    if (lat === null || lng === null || (locality.trim() && matched && locality.trim().toLowerCase() !== matched.locality.toLowerCase())) {
+      setSavingManual(true);
+      const geocoded = await geocodeManualLocation(cleanPincode, locality.trim(), city.trim());
+      setSavingManual(false);
+      if (geocoded) {
+        lat = geocoded.latitude;
+        lng = geocoded.longitude;
+        if (!locality.trim() && geocoded.locality) cleanLocality = geocoded.locality;
+        if (!city.trim() && geocoded.city) cleanCity = geocoded.city;
+      }
+    }
+
+    onApply({
       label: cleanCity ? `${cleanLocality}, ${cleanCity}` : cleanLocality,
       locality: cleanLocality,
       city: cleanCity,
-      pincode: pincode.trim(),
-      latitude: matched?.latitude ?? null,
-      longitude: matched?.longitude ?? null,
-      source: pincode.trim() && !locality.trim() ? 'pincode' : 'manual',
+      pincode: cleanPincode,
+      latitude: lat,
+      longitude: lng,
+      source: cleanPincode && !locality.trim() ? 'pincode' : 'manual',
     });
-    closeLocationModal();
+    onClose();
   };
 
   return (
@@ -70,7 +123,7 @@ export function LocationModal() {
           </div>
           <button
             type="button"
-            onClick={closeLocationModal}
+            onClick={onClose}
             className="rounded-full p-1.5 text-neutral-500 hover:bg-neutral-100"
           >
             <X className="h-5 w-5" />
@@ -135,9 +188,10 @@ export function LocationModal() {
 
           <button
             type="submit"
-            className="w-full rounded-xl bg-[#722631] py-2.5 text-sm font-medium text-white transition hover:bg-[#581C25]"
+            disabled={savingManual}
+            className="w-full rounded-xl bg-[#722631] py-2.5 text-sm font-medium text-white transition hover:bg-[#581C25] disabled:opacity-60"
           >
-            Apply Location
+            {savingManual ? 'Finding location...' : 'Apply Location'}
           </button>
         </form>
 
@@ -149,8 +203,8 @@ export function LocationModal() {
                 key={area.label}
                 type="button"
                 onClick={() => {
-                  setLocation({ ...area, source: 'manual' });
-                  closeLocationModal();
+                  onApply({ ...area, source: 'manual' });
+                  onClose();
                 }}
                 className="flex items-center gap-1 rounded-full border border-neutral-200 bg-[#FAF8F5] px-3 py-1 text-xs text-[#252525] hover:border-[#B38738]"
               >

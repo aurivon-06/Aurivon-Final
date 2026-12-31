@@ -47,8 +47,12 @@ export function JewellerAuthPage({ mode }: { mode: 'login' | 'register' }) {
       .select('id')
       .eq('user_id', user.id)
       .maybeSingle()
-      .then(({ data: shop }) => {
+      .then(({ data: shop, error: shopErr }) => {
         if (cancelled) return;
+        if (shopErr) {
+          setError(shopErr.message);
+          return;
+        }
         if (shop) {
           navigate('/jeweller/dashboard', { replace: true });
         } else {
@@ -89,6 +93,16 @@ export function JewellerAuthPage({ mode }: { mode: 'login' | 'register' }) {
         return;
       }
       await refreshProfile();
+      const { data: existingShop, error: shopErr } = await supabase
+        .from('jeweller_profiles')
+        .select('id')
+        .eq('user_id', user.id)
+        .maybeSingle();
+      if (shopErr) throw shopErr;
+      if (existingShop) {
+        navigate('/jeweller/profile', { replace: true });
+        return;
+      }
       setCreatedUserId(user.id);
       setEmail(user.email ?? '');
       setStep('shop');
@@ -134,16 +148,17 @@ export function JewellerAuthPage({ mode }: { mode: 'login' | 'register' }) {
         if (prof.role !== 'JEWELLER') {
           throw new Error('This account is not registered as a Jeweller.');
         }
-        const { data: shop } = await supabase
+        const { data: shop, error: shopErr } = await supabase
           .from('jeweller_profiles')
           .select('id')
           .eq('user_id', data.user.id)
           .maybeSingle();
+        if (shopErr) throw shopErr;
         if (!shop) {
           setCreatedUserId(data.user.id);
           setStep('shop');
         } else {
-          navigate('/jeweller/dashboard');
+          navigate('/jeweller/dashboard', { replace: true });
         }
       }
     } catch (err) {
@@ -169,6 +184,9 @@ export function JewellerAuthPage({ mode }: { mode: 'login' | 'register' }) {
         setError('Account created! Please confirm your email, then sign in to complete your shop profile.');
         return;
       }
+      const { error: roleErr } = await supabase.rpc('enable_jeweller_role');
+      if (roleErr) throw roleErr;
+      await refreshProfile();
       setCreatedUserId(data.user.id);
       setStep('shop');
     } catch (err) {
