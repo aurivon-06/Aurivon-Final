@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { MapPin, Store, Truck } from 'lucide-react';
+import { SeoHead } from '../../components/SeoHead';
+import { buildBreadcrumbJsonLd, buildLocalBusinessJsonLd } from '../../lib/seo';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { MarketplaceProduct, PublicShop } from '../../types';
 import { ProductCard } from '../../components/ProductCard';
@@ -87,8 +89,25 @@ export function ShopProfilePage() {
     return <div className="py-20 text-center text-sm text-neutral-600">Shop not found.</div>;
   }
 
+  const shopDescription =
+    shop.description?.trim() ||
+    `Explore artificial, oxidised, and fashion jewellery from ${shop.shop_name} in ${shop.locality}, ${shop.city} on AURIVON.`;
+
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+      <SeoHead
+        title={`${shop.shop_name} — Jewellery Shop in ${shop.locality}, ${shop.city} | AURIVON`}
+        description={shopDescription.slice(0, 160)}
+        canonicalPath={`/shops/${shop.slug}`}
+        ogImage={shop.cover_image || shop.profile_image}
+        jsonLd={[
+          buildBreadcrumbJsonLd([
+            { name: 'Home', path: '/' },
+            { name: shop.shop_name, path: `/shops/${shop.slug}` },
+          ]),
+          buildLocalBusinessJsonLd(shop),
+        ]}
+      />
       <div className="overflow-hidden rounded-3xl border border-[#B38738]/25 bg-white">
         {shop.cover_image ? (
           <img

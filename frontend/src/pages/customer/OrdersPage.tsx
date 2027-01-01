@@ -4,6 +4,7 @@ import { Clock, RotateCcw, Truck } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { isSupabaseConfigured, supabase } from '../../lib/supabaseClient';
 import { formatINR } from '../../lib/format';
+import { SeoHead } from '../../components/SeoHead';
 
 export function OrdersPage() {
   const { user } = useAuth();
@@ -81,6 +82,7 @@ export function OrdersPage() {
   if (!user) {
     return (
       <main className="mx-auto max-w-md px-4 py-20 text-center">
+        <SeoHead title="My Orders | AURIVON" description="Track your AURIVON orders." canonicalPath="/orders" noindex />
         <h1 className="font-display text-2xl font-semibold">Sign in to view your orders</h1>
         <Link to="/account?redirect=/orders" className="mt-4 inline-block rounded-full bg-[#722631] px-6 py-2.5 text-sm text-white">
           Sign In
@@ -91,6 +93,7 @@ export function OrdersPage() {
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      <SeoHead title="My Orders | AURIVON" description="Track your AURIVON orders." canonicalPath="/orders" noindex />
       <h1 className="font-display text-3xl font-semibold text-[#252525]">My Orders</h1>
       <p className="mt-1 text-xs text-neutral-500">
         3-hour change-of-mind return window applies from confirmed delivery. Defective, damaged, or wrong items remain eligible for statutory remedies.

@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Bell, BellOff, CheckCheck, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationContext';
+import { SeoHead } from '../components/SeoHead';
 
 export function NotificationsPage() {
   const { user, profile } = useAuth();
@@ -32,6 +33,7 @@ export function NotificationsPage() {
   if (!user) {
     return (
       <main className="mx-auto max-w-md px-4 py-16 text-center">
+        <SeoHead title="Notifications | AURIVON" description="Your AURIVON notifications." canonicalPath="/notifications" noindex />
         <Bell className="mx-auto h-10 w-10 text-[#B38738]" />
         <h1 className="font-display mt-3 text-2xl font-semibold text-[#252525]">Sign In for Notifications</h1>
         <p className="mt-1 text-sm text-neutral-500">
@@ -49,6 +51,7 @@ export function NotificationsPage() {
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
+      <SeoHead title="Notifications | AURIVON" description="Your AURIVON notifications." canonicalPath="/notifications" noindex />
       <div className="mb-4">
         <Link to={backPath} className="inline-flex items-center gap-1.5 text-xs font-medium text-[#722631] hover:underline">
           <ArrowLeft className="h-3.5 w-3.5" />

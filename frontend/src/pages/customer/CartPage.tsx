@@ -3,6 +3,7 @@ import { Trash2, ShoppingBag, Store } from 'lucide-react';
 import { useCart } from '../../contexts/CartContext';
 import { formatINR } from '../../lib/format';
 import { FALLBACK_JEWELLERY_SVG, onJewelleryImageError } from '../../lib/imageFallbacks';
+import { SeoHead } from '../../components/SeoHead';
 
 export function CartPage() {
   const { items, subtotal, updateQuantity, removeItem } = useCart();
@@ -30,6 +31,7 @@ export function CartPage() {
   if (items.length === 0) {
     return (
       <main className="mx-auto max-w-2xl px-4 py-20 text-center">
+        <SeoHead title="Shopping Bag | AURIVON" description="Your AURIVON shopping bag." canonicalPath="/cart" noindex />
         <ShoppingBag className="mx-auto h-12 w-12 text-[#B38738]" />
         <h1 className="font-display mt-4 text-3xl font-semibold text-[#252525]">Your Bag is Empty</h1>
         <p className="mt-2 text-sm text-neutral-500">Explore artificial, oxidised & festive jewellery from local shops.</p>
@@ -45,6 +47,7 @@ export function CartPage() {
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      <SeoHead title="Shopping Bag | AURIVON" description="Your AURIVON shopping bag." canonicalPath="/cart" noindex />
       <h1 className="font-display text-3xl font-semibold text-[#252525]">Shopping Bag</h1>
       {sellerGroups.length > 1 && (
         <p className="mt-1 text-xs text-[#722631]">

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { SlidersHorizontal } from 'lucide-react';
+import { SeoHead } from '../../components/SeoHead';
+import { buildBreadcrumbJsonLd, CATEGORY_SEO_META } from '../../lib/seo';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { useLocationContext } from '../../contexts/LocationContext';
 import { Category, MarketplaceProduct } from '../../types';
@@ -95,9 +97,40 @@ export function ProductsPage() {
   }, [liveProducts, location.latitude, location.longitude, selectedCategory, queryText, minPrice, maxPrice, onlyAvailable, nearbyOnly, sortMode]);
 
   const activeCategory = categories.find((c) => c.slug === selectedCategory);
+  const categorySeo = selectedCategory ? CATEGORY_SEO_META[selectedCategory] : undefined;
+  const hasFilterOrSearch = Boolean(queryText || minPrice || maxPrice || onlyAvailable || nearbyOnly || sortMode);
+  const pageTitle = categorySeo
+    ? categorySeo.title
+    : activeCategory
+    ? `${activeCategory.name} Online in Nagpur | AURIVON`
+    : 'Shop Artificial & Fashion Jewellery Online in Nagpur | AURIVON';
+  const pageDescription =
+    categorySeo?.description ||
+    activeCategory?.description ||
+    'Browse artificial, imitation, oxidised, gold-plated, festive, and bridal jewellery from verified local shops in Nagpur on AURIVON.';
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+      <SeoHead
+        title={pageTitle}
+        description={pageDescription}
+        canonicalPath={selectedCategory ? `/categories/${selectedCategory}` : '/products'}
+        noindex={hasFilterOrSearch}
+        jsonLd={[
+          buildBreadcrumbJsonLd(
+            selectedCategory
+              ? [
+                  { name: 'Home', path: '/' },
+                  { name: 'Jewellery', path: '/products' },
+                  { name: categorySeo?.heading || activeCategory?.name || selectedCategory, path: `/categories/${selectedCategory}` },
+                ]
+              : [
+                  { name: 'Home', path: '/' },
+                  { name: 'All Jewellery', path: '/products' },
+                ]
+          ),
+        ]}
+      />
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200 pb-5">
         <div>
           <h1 className="font-display text-3xl font-semibold text-[#252525]">

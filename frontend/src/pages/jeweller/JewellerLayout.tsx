@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { Boxes, LayoutDashboard, LogOut, Package, PlusCircle, Store } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { NotificationBell } from '../../components/NotificationBell';
+import { SeoHead } from '../../components/SeoHead';
 
 const NAV_ITEMS = [
   { to: '/jeweller/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -23,6 +24,12 @@ export function JewellerLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] pb-20 md:pb-8">
+      <SeoHead
+        title="Jeweller Portal | AURIVON"
+        description="Manage your AURIVON jewellery shop, products, and inventory."
+        canonicalPath="/jeweller/dashboard"
+        noindex
+      />
       <header className="sticky top-0 z-30 border-b border-[#B38738]/20 bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
           <Link to="/jeweller/dashboard" className="flex items-baseline gap-2">

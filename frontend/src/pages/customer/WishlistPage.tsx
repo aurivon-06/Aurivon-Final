@@ -3,6 +3,7 @@ import { Heart, ShoppingBag } from 'lucide-react';
 import { useWishlist } from '../../contexts/WishlistContext';
 import { useCart } from '../../contexts/CartContext';
 import { ProductCard } from '../../components/ProductCard';
+import { SeoHead } from '../../components/SeoHead';
 
 export function WishlistPage() {
   const { items, clearWishlist, removeFromWishlist } = useWishlist();
@@ -11,6 +12,7 @@ export function WishlistPage() {
   if (items.length === 0) {
     return (
       <main className="mx-auto max-w-2xl px-4 py-16 text-center sm:py-20">
+        <SeoHead title="My Wishlist | AURIVON" description="Saved jewellery on AURIVON." canonicalPath="/wishlist" noindex />
         <Heart className="mx-auto h-12 w-12 text-[#B38738]" />
         <h1 className="font-display mt-4 text-3xl font-semibold text-[#252525]">Your Wishlist is Empty</h1>
         <p className="mt-2 text-sm text-neutral-500">
@@ -28,6 +30,7 @@ export function WishlistPage() {
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
+      <SeoHead title="My Wishlist | AURIVON" description="Saved jewellery on AURIVON." canonicalPath="/wishlist" noindex />
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-200 pb-4">
         <div>
           <h1 className="font-display text-2xl font-semibold text-[#252525] sm:text-3xl">

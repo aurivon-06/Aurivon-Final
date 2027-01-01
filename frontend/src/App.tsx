@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   BrowserRouter,
-  Navigate,
   Outlet,
   Route,
   Routes,
@@ -30,6 +29,7 @@ import { AccountPage } from './pages/customer/AccountPage';
 import { OrdersPage } from './pages/customer/OrdersPage';
 import { WishlistPage } from './pages/customer/WishlistPage';
 import { NotificationsPage } from './pages/NotificationsPage';
+import { NotFoundPage } from './pages/NotFoundPage';
 import { AuthCallbackPage } from './pages/auth/AuthCallbackPage';
 
 const JewellerAuthPage = lazy(() =>
@@ -210,6 +210,7 @@ export function App() {
                 <Route path="/account" element={<AccountPage />} />
                 <Route path="/orders" element={<OrdersPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
+                <Route path="*" element={<NotFoundPage />} />
               </Route>
 
               {/* 2. Jeweller Portal */}
@@ -315,7 +316,8 @@ export function App() {
                 }
               />
 
-              <Route path="*" element={<Navigate to="/" replace />} />
+              {/* 404 fallback */}
+              <Route path="*" element={<NotFoundPage />} />
                 </Routes>
                 <PwaBanner />
               </Suspense>
