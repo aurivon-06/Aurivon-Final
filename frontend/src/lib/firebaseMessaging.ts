@@ -58,12 +58,19 @@ export async function registerFcmPushToken(): Promise<{ token: string } | { erro
     return { error: 'Push notifications are not supported in this browser.' };
   }
 
-  const permission = await Notification.requestPermission();
-  if (permission !== 'granted') {
-    return { error: 'Notification permission was denied.' };
+  if (Notification.permission === 'denied') {
+    return {
+      error:
+        'Notifications are blocked in your browser. Tap the site-settings/lock icon in the address bar → Permissions → Notifications → Allow, then reload.',
+    };
   }
 
-  const swReg = await navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/' });
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') {
+    return { error: 'Notification permission was not granted.' };
+  }
+
+  const swReg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
   const messaging = getMessaging(getFirebaseApp());
   const token = await getToken(messaging, { vapidKey, serviceWorkerRegistration: swReg });
   if (!token) {
@@ -90,7 +97,7 @@ export async function unregisterFcmPushToken(existingToken?: string | null): Pro
   try {
     let token = existingToken ?? null;
     if (!token && (await isPushSupportedInBrowser())) {
-      const swReg = await navigator.serviceWorker.getRegistration('/firebase-messaging-sw.js');
+      const swReg = await navigator.serviceWorker.getRegistration('/');
       if (swReg && vapidKey) {
         const messaging = getMessaging(getFirebaseApp());
         token = await getToken(messaging, { vapidKey, serviceWorkerRegistration: swReg });
