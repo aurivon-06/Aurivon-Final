@@ -6,6 +6,7 @@ import { useCart } from '../contexts/CartContext';
 import { useWishlist } from '../contexts/WishlistContext';
 import { useAuth } from '../contexts/AuthContext';
 import { isSupabaseConfigured } from '../lib/supabaseClient';
+import { NotificationBell } from './NotificationBell';
 
 const NAV_CATEGORIES = [
   { name: 'All Jewellery', slug: '' },
@@ -62,18 +63,21 @@ export function CustomerHeader() {
           </span>
         </button>
 
-        <Link
-          to="/wishlist"
-          aria-label="Wishlist"
-          className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-neutral-200 bg-[#FAF8F5] text-[#252525] active:scale-95 md:hidden"
-        >
-          <Heart className={`h-4 w-4 ${wishlistCount > 0 ? 'fill-[#722631] text-[#722631]' : 'text-[#722631]'}`} />
-          {wishlistCount > 0 && (
-            <span className="absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#722631] px-1 text-[10px] font-semibold text-white">
-              {wishlistCount}
-            </span>
-          )}
-        </Link>
+        <div className="flex items-center gap-1.5 md:hidden">
+          <NotificationBell />
+          <Link
+            to="/wishlist"
+            aria-label="Wishlist"
+            className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-neutral-200 bg-[#FAF8F5] text-[#252525] active:scale-95"
+          >
+            <Heart className={`h-4 w-4 ${wishlistCount > 0 ? 'fill-[#722631] text-[#722631]' : 'text-[#722631]'}`} />
+            {wishlistCount > 0 && (
+              <span className="absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#722631] px-1 text-[10px] font-semibold text-white">
+                {wishlistCount}
+              </span>
+            )}
+          </Link>
+        </div>
 
         <form onSubmit={handleSearch} className="relative hidden flex-1 md:block">
           <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-neutral-400" />
@@ -87,6 +91,7 @@ export function CustomerHeader() {
         </form>
 
         <div className="hidden items-center gap-2 md:ml-auto md:flex md:gap-2.5">
+          <NotificationBell />
           <Link
             to="/wishlist"
             className="relative flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-[#252525] transition hover:bg-[#FAF8F5]"

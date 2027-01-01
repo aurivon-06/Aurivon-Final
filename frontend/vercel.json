@@ -1,8 +1,50 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "headers": [
+    {
+      "source": "/(sw\\.js|firebase-messaging-sw\\.js|manifest\\.webmanifest)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/(robots\\.txt|sitemap\\.xml)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/products/:slug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(whatsapp|facebookexternalhit|facebot|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|pinterest).*"
+        }
+      ],
+      "destination": "/api/meta?type=product&slug=:slug"
+    },
+    {
+      "source": "/shops/:slug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(whatsapp|facebookexternalhit|facebot|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|pinterest).*"
+        }
+      ],
+      "destination": "/api/meta?type=shop&slug=:slug"
+    },
+    {
+      "source": "/(|products|categories/[^/]+|products/[^/]+|shops/[^/]+|cart|checkout|account|orders|wishlist|notifications|auth/callback|jeweller|jeweller/.*|admin|admin/.*)",
       "destination": "/index.html"
     }
   ]

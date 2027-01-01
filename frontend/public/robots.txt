@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+
+# Only disallow OAuth PKCE callback; private/auth routes use <meta name="robots" content="noindex, nofollow">
+# so crawlers can read the noindex directive and drop them cleanly from search results.
+Disallow: /auth/
+
+Sitemap: https://aurivon.in/sitemap.xml

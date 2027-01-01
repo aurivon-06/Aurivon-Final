@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { isSupabaseConfigured, supabase } from '../../lib/supabaseClient';
 import { buildOAuthCallbackUrl, sanitizeRedirectPath } from '../../lib/authRedirect';
 import { GoogleAuthButton } from '../../components/GoogleAuthButton';
+import { SeoHead } from '../../components/SeoHead';
 
 export function AccountPage() {
   const { user, profile, profileStatus, profileError, loading: authLoading, refreshProfile, signOut } = useAuth();
@@ -95,6 +96,7 @@ export function AccountPage() {
   if (user) {
     return (
       <main className="mx-auto max-w-xl px-4 py-12 sm:px-6">
+        <SeoHead title="My Account | AURIVON" description="Manage your AURIVON account." canonicalPath="/account" noindex />
         <div className="rounded-3xl border border-[#B38738]/25 bg-white p-6 sm:p-8">
           <h1 className="font-display text-3xl font-semibold text-[#252525]">My Account</h1>
           <div className="mt-4 space-y-2 text-sm text-neutral-700">
@@ -160,6 +162,7 @@ export function AccountPage() {
 
   return (
     <main className="mx-auto max-w-md px-4 py-12">
+      <SeoHead title="Sign In | AURIVON" description="Sign in to your AURIVON account." canonicalPath="/account" noindex />
       <div className="rounded-3xl border border-[#B38738]/25 bg-white p-7">
         <h1 className="font-display text-3xl font-semibold text-[#252525]">
           {mode === 'login' ? 'Welcome Back' : 'Create Customer Account'}

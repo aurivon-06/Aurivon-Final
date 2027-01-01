@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Heart, MapPin, ShieldCheck, ShoppingBag, Store, Truck } from 'lucide-react';
+import { SeoHead } from '../../components/SeoHead';
+import { buildBreadcrumbJsonLd, buildProductJsonLd } from '../../lib/seo';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { MarketplaceProduct } from '../../types';
 import { availabilityBadge, formatINR } from '../../lib/format';
@@ -266,8 +268,30 @@ function ProductDetailContent({ slug }: { slug?: string }) {
 
   const wishlisted = isWishlisted(product.id);
 
+  const productDescription =
+    product.description?.trim() ||
+    `Buy ${product.name} from ${product.shop_name} in ${product.shop_locality}, ${product.shop_city} on AURIVON.`;
+  const productImages = gallery.map((g) => g.image_url).filter(Boolean);
+
   return (
     <main className={`mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 ${canBuy ? 'pb-36 md:pb-8' : 'pb-10'}`}>
+      <SeoHead
+        title={`${product.name} | ${product.shop_name} | AURIVON`}
+        description={productDescription.slice(0, 160)}
+        canonicalPath={`/products/${product.slug}`}
+        ogType="product"
+        ogImage={activeImage || product.primary_image}
+        jsonLd={[
+          buildProductJsonLd(product, productImages),
+          buildBreadcrumbJsonLd([
+            { name: 'Home', path: '/' },
+            ...(product.category_name && product.category_slug
+              ? [{ name: product.category_name, path: `/categories/${product.category_slug}` }]
+              : [{ name: 'Jewellery', path: '/products' }]),
+            { name: product.name, path: `/products/${product.slug}` },
+          ]),
+        ]}
+      />
       <div className="mb-4">
         <Link
           to={backHref}
@@ -312,7 +336,8 @@ function ProductDetailContent({ slug }: { slug?: string }) {
                 >
                   <img
                     src={img.image_url || FALLBACK_JEWELLERY_SVG}
-                    alt=""
+                    alt={`${product.name} photo ${idx + 1}`}
+                    loading="lazy"
                     onError={onJewelleryImageError}
                     className="h-full w-full object-cover"
                   />

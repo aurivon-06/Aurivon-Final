@@ -1,6 +1,7 @@
 import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts';
 import { getAuthenticatedUser, getServiceClient } from '../_shared/supabaseAdmin.ts';
 import { getDeliveryProvider } from '../_shared/deliveryProvider.ts';
+import { emitNotification } from '../_shared/notifications.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -65,6 +66,18 @@ Deno.serve(async (req) => {
         .eq('id', shipmentId)
         .select()
         .single();
+      if (updated && tracking.status === 'delivered') {
+        await emitNotification(admin, {
+          eventId: `order_delivered:${shipment.id}`,
+          eventType: 'order_delivered',
+          recipientUserId: shipment.orders.customer_id,
+          title: `Order ${shipment.orders.order_number} Delivered`,
+          message: 'Your jewellery order has been delivered. Enjoy your new piece!',
+          category: 'order_updates',
+          url: '/orders',
+          data: { orderId: shipment.order_id, shipmentId: shipment.id },
+        });
+      }
       return jsonResponse({ shipment: updated });
     }
 
@@ -145,6 +158,17 @@ Deno.serve(async (req) => {
         .select()
         .single();
 
+      await emitNotification(admin, {
+        eventId: `order_dispatched:${shipment.id}`,
+        eventType: 'order_dispatched',
+        recipientUserId: shipment.orders.customer_id,
+        title: `Order ${shipment.orders.order_number} Dispatched`,
+        message: 'Your jewellery shipment has been scheduled for pickup and dispatch.',
+        category: 'order_updates',
+        url: '/orders',
+        data: { orderId: shipment.order_id, shipmentId: shipment.id },
+      });
+
       return jsonResponse({ shipment: updated });
     }
 
@@ -158,6 +182,18 @@ Deno.serve(async (req) => {
         .eq('id', shipmentId)
         .select()
         .single();
+      if (updated && tracking.status === 'delivered') {
+        await emitNotification(admin, {
+          eventId: `order_delivered:${shipment.id}`,
+          eventType: 'order_delivered',
+          recipientUserId: shipment.orders.customer_id,
+          title: `Order ${shipment.orders.order_number} Delivered`,
+          message: 'Your jewellery order has been delivered. Enjoy your new piece!',
+          category: 'order_updates',
+          url: '/orders',
+          data: { orderId: shipment.order_id, shipmentId: shipment.id },
+        });
+      }
       return jsonResponse({ shipment: updated });
     }
 

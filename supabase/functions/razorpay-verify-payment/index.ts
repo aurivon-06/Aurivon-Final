@@ -1,5 +1,6 @@
 import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts';
 import { getAuthenticatedUser, getServiceClient, hmacSha256Hex } from '../_shared/supabaseAdmin.ts';
+import { emitConfirmedOrderNotifications, emitReconciliationNotifications } from '../_shared/notifications.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -124,12 +125,15 @@ Deno.serve(async (req) => {
     }
 
     if (result.reconciliation_required) {
+      await emitReconciliationNotifications(admin, orderId);
       return errorResponse(
         'Item sold out after payment capture. Your payment is recorded for immediate refund review.',
         409,
         'RECONCILIATION_REQUIRED'
       );
     }
+
+    await emitConfirmedOrderNotifications(admin, orderId);
 
     return jsonResponse({
       verified: true,

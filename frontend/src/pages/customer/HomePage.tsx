@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, MapPin, Sparkles, Truck } from 'lucide-react';
+import { SeoHead } from '../../components/SeoHead';
+import { buildOrganizationJsonLd, buildWebsiteJsonLd } from '../../lib/seo';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { useLocationContext } from '../../contexts/LocationContext';
 import { Category, MarketplaceProduct, PublicShop } from '../../types';
@@ -88,6 +90,12 @@ export function HomePage() {
 
   return (
     <main className="mx-auto max-w-7xl px-4 pb-10 sm:px-6 sm:pb-12">
+      <SeoHead
+        title="Artificial Jewellery Online in Nagpur | AURIVON"
+        description="Shop artificial, oxidised, gold-plated, festive and bridal jewellery from verified local shops in Nagpur. Local Jewellery. Delivered Today on AURIVON."
+        canonicalPath="/"
+        jsonLd={[buildOrganizationJsonLd(), buildWebsiteJsonLd()]}
+      />
       {loadError && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-white p-4 text-sm text-red-700">
           <span>{loadError}</span>

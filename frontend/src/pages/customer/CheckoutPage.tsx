@@ -9,6 +9,7 @@ import { getDemoProducts } from '../../lib/demoData';
 import { formatINR } from '../../lib/format';
 import { calculateRentalQuote, clampRentalDays } from '../../lib/rental';
 import { buildCheckoutSignature } from '../../lib/checkoutAttempt';
+import { SeoHead } from '../../components/SeoHead';
 import { CartItem } from '../../types';
 
 declare global {
@@ -579,6 +580,7 @@ export function CheckoutPage() {
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      <SeoHead title="Checkout | AURIVON" description="Complete your AURIVON order securely." canonicalPath="/checkout" noindex />
       {navLinks}
       <h1 className="font-display text-3xl font-semibold text-[#252525]">
         {isBuyNow ? 'Express Checkout (Buy Now)' : 'Checkout'}

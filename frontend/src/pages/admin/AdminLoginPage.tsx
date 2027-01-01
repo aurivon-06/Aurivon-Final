@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { isSupabaseConfigured, supabase } from '../../lib/supabaseClient';
 import { buildOAuthCallbackUrl } from '../../lib/authRedirect';
 import { useAuth } from '../../contexts/AuthContext';
+import { SeoHead } from '../../components/SeoHead';
 import { GoogleAuthButton } from '../../components/GoogleAuthButton';
 
 export function AdminLoginPage() {
@@ -61,6 +62,7 @@ export function AdminLoginPage() {
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] px-4 py-16">
+      <SeoHead title="Admin Login | AURIVON" description="AURIVON Admin sign in." canonicalPath="/admin/login" noindex />
       <div className="mx-auto max-w-sm rounded-3xl border border-[#B38738]/30 bg-white p-7 shadow-sm">
         <Link to="/" className="font-display block text-center text-3xl font-bold tracking-wider text-[#722631]">
           AURIVON

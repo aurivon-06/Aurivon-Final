@@ -7,6 +7,7 @@ import { slugify } from '../../lib/format';
 import { ImageUploader, UploadedImage } from '../../components/ImageUploader';
 import { GoogleAuthButton } from '../../components/GoogleAuthButton';
 import { useAuth } from '../../contexts/AuthContext';
+import { SeoHead } from '../../components/SeoHead';
 
 type AuthStep = 'account' | 'confirm_upgrade' | 'admin_blocked' | 'profile_missing' | 'shop';
 
@@ -244,6 +245,12 @@ export function JewellerAuthPage({ mode }: { mode: 'login' | 'register' }) {
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] px-4 py-10">
+      <SeoHead
+        title={mode === 'login' ? 'Jeweller Login | AURIVON' : 'Jeweller Registration | AURIVON'}
+        description="Sign in or register your jewellery shop on AURIVON."
+        canonicalPath={`/jeweller/${mode}`}
+        noindex
+      />
       <div className="mx-auto max-w-md rounded-3xl border border-[#B38738]/30 bg-white p-7 shadow-sm">
         <Link to="/" className="font-display block text-center text-3xl font-bold tracking-wider text-[#722631]">
           AURIVON

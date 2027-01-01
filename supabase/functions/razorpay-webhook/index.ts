@@ -1,5 +1,11 @@
 import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts';
 import { getServiceClient, hmacSha256Hex } from '../_shared/supabaseAdmin.ts';
+import {
+  emitConfirmedOrderNotifications,
+  emitNotification,
+  emitReconciliationNotifications,
+  getAdminUserIds,
+} from '../_shared/notifications.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -75,7 +81,7 @@ Deno.serve(async (req) => {
         return errorResponse('Webhook payment amount or currency mismatch', 400, 'PAYMENT_MISMATCH');
       }
 
-      const { error: rpcErr } = await admin.rpc('finalize_captured_payment', {
+      const { data: rpcRes, error: rpcErr } = await admin.rpc('finalize_captured_payment', {
         p_order_id: payment.order_id,
         p_razorpay_order_id: rzpOrderId,
         p_razorpay_payment_id: rzpPaymentId,
@@ -86,6 +92,12 @@ Deno.serve(async (req) => {
 
       if (rpcErr) {
         return errorResponse(rpcErr.message, 500);
+      }
+
+      if (rpcRes?.reconciliation_required) {
+        await emitReconciliationNotifications(admin, payment.order_id);
+      } else {
+        await emitConfirmedOrderNotifications(admin, payment.order_id);
       }
     } else if (eventType === 'payment.failed') {
       // Never regress a captured or refunded payment on a late failed event
@@ -99,6 +111,37 @@ Deno.serve(async (req) => {
             processed_webhook_events: updatedEvents,
           })
           .eq('id', payment.id);
+
+        const { data: failedOrder } = await admin
+          .from('orders')
+          .select('id, order_number, customer_id')
+          .eq('id', payment.order_id)
+          .maybeSingle();
+        if (failedOrder) {
+          await emitNotification(admin, {
+            eventId: `payment_failed:${failedOrder.id}:${rzpPaymentId ?? dedupKey}`,
+            eventType: 'payment_failed',
+            recipientUserId: failedOrder.customer_id,
+            title: `Payment Failed: ${failedOrder.order_number}`,
+            message: 'Your payment could not be completed. You can retry checkout anytime.',
+            category: 'payment_updates',
+            url: '/orders',
+            data: { orderId: failedOrder.id, orderNumber: failedOrder.order_number },
+          });
+          const adminIds = await getAdminUserIds(admin);
+          for (const adminId of adminIds) {
+            await emitNotification(admin, {
+              eventId: `admin_payment_failed:${failedOrder.id}:${rzpPaymentId ?? dedupKey}:${adminId}`,
+              eventType: 'admin_payment_failed',
+              recipientUserId: adminId,
+              title: `Payment Failed: ${failedOrder.order_number}`,
+              message: `Payment failed for order ${failedOrder.order_number}.`,
+              category: 'platform_updates',
+              url: '/admin/orders',
+              data: { orderId: failedOrder.id, orderNumber: failedOrder.order_number },
+            });
+          }
+        }
       } else {
         await admin
           .from('payments')
@@ -115,6 +158,37 @@ Deno.serve(async (req) => {
           .from('orders')
           .update({ order_status: 'refunded' })
           .eq('id', payment.order_id);
+
+        const { data: refundedOrder } = await admin
+          .from('orders')
+          .select('id, order_number, customer_id')
+          .eq('id', payment.order_id)
+          .maybeSingle();
+        if (refundedOrder) {
+          await emitNotification(admin, {
+            eventId: `refund_processed:${refundedOrder.id}`,
+            eventType: 'refund_processed',
+            recipientUserId: refundedOrder.customer_id,
+            title: `Refund Processed: ${refundedOrder.order_number}`,
+            message: 'Your refund has been processed and will reflect in your account shortly.',
+            category: 'payment_updates',
+            url: '/orders',
+            data: { orderId: refundedOrder.id, orderNumber: refundedOrder.order_number },
+          });
+          const adminIds = await getAdminUserIds(admin);
+          for (const adminId of adminIds) {
+            await emitNotification(admin, {
+              eventId: `admin_refund_processed:${refundedOrder.id}:${adminId}`,
+              eventType: 'admin_refund_processed',
+              recipientUserId: adminId,
+              title: `Refund Processed: ${refundedOrder.order_number}`,
+              message: `Refund completed for order ${refundedOrder.order_number}.`,
+              category: 'platform_updates',
+              url: '/admin/orders',
+              data: { orderId: refundedOrder.id, orderNumber: refundedOrder.order_number },
+            });
+          }
+        }
       } else {
         await admin
           .from('payments')

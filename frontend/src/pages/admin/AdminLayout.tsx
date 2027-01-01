@@ -2,6 +2,8 @@ import { ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { Activity, FolderTree, LayoutDashboard, LogOut, Package, ShoppingCart, Store } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { NotificationBell } from '../../components/NotificationBell';
+import { SeoHead } from '../../components/SeoHead';
 
 const SIDEBAR_ITEMS = [
   { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -23,19 +25,28 @@ export function AdminLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] pb-20 lg:flex lg:pb-0">
+      <SeoHead
+        title="Admin Panel | AURIVON"
+        description="AURIVON platform administration."
+        canonicalPath="/admin/dashboard"
+        noindex
+      />
       <aside className="sticky top-0 z-30 border-b border-[#B38738]/20 bg-white/95 backdrop-blur lg:static lg:w-60 lg:shrink-0 lg:border-r lg:border-b-0">
-        <div className="flex items-center justify-between px-4 py-3 lg:block lg:px-5 lg:py-4">
+        <div className="flex items-center justify-between px-4 py-3 lg:px-5 lg:py-4">
           <Link to="/admin/dashboard" className="block">
             <span className="font-display text-2xl font-bold tracking-wider text-[#722631]">AURIVON</span>
             <span className="block text-[11px] font-medium text-[#B38738]">Admin Panel</span>
           </Link>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-600 lg:hidden"
-          >
-            Sign Out
-          </button>
+          <div className="flex items-center gap-2">
+            <NotificationBell />
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-600 lg:hidden"
+            >
+              Sign Out
+            </button>
+          </div>
         </div>
 
         <nav className="hidden gap-1 px-3 py-2 lg:flex lg:flex-col">
