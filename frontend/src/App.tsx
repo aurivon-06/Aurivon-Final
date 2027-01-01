@@ -12,10 +12,12 @@ import { AuthProvider } from './contexts/AuthContext';
 import { LocationProvider } from './contexts/LocationContext';
 import { CartProvider } from './contexts/CartContext';
 import { WishlistProvider } from './contexts/WishlistContext';
+import { NotificationProvider } from './contexts/NotificationContext';
 import { CustomerHeader } from './components/CustomerHeader';
 import { Footer } from './components/Footer';
 import { LocationModal } from './components/LocationModal';
 import { MobileBottomNav } from './components/MobileBottomNav';
+import { PwaBanner } from './components/PwaBanner';
 import { ProtectedRoute } from './components/ProtectedRoute';
 
 import { HomePage } from './pages/customer/HomePage';
@@ -27,6 +29,7 @@ import { CheckoutPage } from './pages/customer/CheckoutPage';
 import { AccountPage } from './pages/customer/AccountPage';
 import { OrdersPage } from './pages/customer/OrdersPage';
 import { WishlistPage } from './pages/customer/WishlistPage';
+import { NotificationsPage } from './pages/NotificationsPage';
 import { AuthCallbackPage } from './pages/auth/AuthCallbackPage';
 
 const JewellerAuthPage = lazy(() =>
@@ -182,7 +185,8 @@ export function App() {
         <LocationProvider>
           <CartProvider>
             <WishlistProvider>
-              <Suspense
+              <NotificationProvider>
+                <Suspense
                 fallback={
                   <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] text-sm text-neutral-500">
                     Loading...
@@ -205,6 +209,7 @@ export function App() {
                 <Route path="/checkout" element={<CheckoutPage />} />
                 <Route path="/account" element={<AccountPage />} />
                 <Route path="/orders" element={<OrdersPage />} />
+                <Route path="/notifications" element={<NotificationsPage />} />
               </Route>
 
               {/* 2. Jeweller Portal */}
@@ -312,7 +317,9 @@ export function App() {
 
               <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
+                <PwaBanner />
               </Suspense>
+              </NotificationProvider>
             </WishlistProvider>
           </CartProvider>
         </LocationProvider>

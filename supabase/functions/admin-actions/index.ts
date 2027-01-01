@@ -1,5 +1,6 @@
 import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts';
 import { getAuthenticatedUser, getServiceClient } from '../_shared/supabaseAdmin.ts';
+import { emitNotification } from '../_shared/notifications.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -24,7 +25,7 @@ Deno.serve(async (req) => {
     if (action === 'update_jeweller_status') {
       const { data: prev } = await admin
         .from('jeweller_profiles')
-        .select('id, verification_status, verification_note')
+        .select('id, user_id, shop_name, verification_status, verification_note')
         .eq('id', targetId)
         .single();
       if (!prev) return errorResponse('Jeweller not found', 404);
@@ -47,6 +48,20 @@ Deno.serve(async (req) => {
         previous_state: prev,
         new_state: next,
         reason: reason ?? null,
+      });
+
+      await emitNotification(admin, {
+        eventId: `seller_verification:${targetId}:${status}:${Date.now()}`,
+        eventType: 'seller_verification',
+        recipientUserId: prev.user_id,
+        title: `Shop Verification: ${String(status).toUpperCase()}`,
+        message:
+          status === 'approved'
+            ? `${prev.shop_name} is now approved! You can publish products on AURIVON.`
+            : `Your shop status was updated to ${status}.${reason ? ` Note: ${reason}` : ''}`,
+        category: 'platform_updates',
+        url: '/jeweller/dashboard',
+        data: { sellerId: targetId, status: String(status) },
       });
 
       return jsonResponse({ jeweller: next });
